@@ -542,40 +542,39 @@ final class StatusItemController: NSObject {
         let payload = quotaPayloadProvider?()
         let persistedSelection = UserDefaults.standard.string(forKey: TrayAnimator.quotaSourceKey)
             ?? QuotaResolver.auto
+        let persistedAccount = TrayAnimator.persistedQuotaAccount()
         let current = QuotaResolver.canonicalSelection(
-            payload: payload, selection: persistedSelection)
+            payload: payload, selection: persistedSelection, accountKey: persistedAccount)
+        // Auto ignores the account, so it matches whatever account is stored.
+        let currentAccount = current == QuotaResolver.auto ? nil : persistedAccount
 
         let header = NSMenuItem(
             title: "Menu bar tracks".localized, action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
 
-        func add(_ title: String, selection: String) {
+        func add(_ title: String, selection: String, accountKey: String? = nil) {
             let item = NSMenuItem(
                 title: title, action: #selector(pickQuotaSource(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = selection
-            item.state = selection == current ? .on : .off
+            item.representedObject = QuotaMenuChoice(selection: selection, accountKey: accountKey)
+            item.state = selection == current && accountKey == currentAccount ? .on : .off
             menu.addItem(item)
         }
         add("Auto (tightest window)".localized, selection: QuotaResolver.auto)
 
         if let payload {
-            // Primary account only: the persisted selection is one global
-            // string with no account component (`QuotaResolver.selection`
-            // encodes `clientId|cardId`, never an account), and two accounts
-            // of the same client can offer identically-carded windows (both a
-            // "session.v1"), so listing an extra account's window here would
-            // draw a second, indistinguishable "Claude Code" section whose
-            // checkmark and pick could not be told apart from the primary's.
-            // An extra account's windows remain visible and selectable in the
-            // Agent-limits overview; this menu targets the primary only.
-            for agent in payload.agents where agent.error == nil && agent.accountKey == nil {
+            // Every account, each in its own section. Two accounts of one
+            // client can offer identically-carded windows (both a
+            // "session.v1"), so each item carries its account beside the
+            // `clientId|cardId` selection, and the section title names the
+            // account so the two "Claude Code" sections can be told apart.
+            for agent in payload.agents where agent.error == nil {
                 let windows = agent.uniqueCardWindows
                 guard !windows.isEmpty else { continue }
                 menu.addItem(.separator())
                 let name = NSMenuItem(
-                    title: ClientRegistry.style(agent.clientId).displayName,
+                    title: QuotaSelectionPolicy.sourceTitle(agent.accountIdentity),
                     action: nil, keyEquivalent: "")
                 name.isEnabled = false
                 menu.addItem(name)
@@ -587,7 +586,8 @@ final class StatusItemController: NSObject {
                     add(
                         "\(window.label.localized) — \(left)",
                         selection: QuotaResolver.selection(
-                            clientId: agent.clientId, cardId: window.cardId))
+                            clientId: agent.clientId, cardId: window.cardId),
+                        accountKey: agent.accountKey)
                 }
             }
         } else {
@@ -605,8 +605,8 @@ final class StatusItemController: NSObject {
     }
 
     @objc private func pickQuotaSource(_ sender: NSMenuItem) {
-        guard let selection = sender.representedObject as? String else { return }
-        UserDefaults.standard.set(selection, forKey: TrayAnimator.quotaSourceKey)
+        guard let choice = sender.representedObject as? QuotaMenuChoice else { return }
+        TrayAnimator.persistQuotaSelection(choice.selection, accountKey: choice.accountKey)
     }
 }
 
@@ -650,5 +650,17 @@ extension StatusItemController: @preconcurrency NSStatusItemExpandedInterfaceDel
         let wasShown = glassPanel.isShown
         glassPanel.sessionDidEnd(for: item)
         if wasShown, !glassPanel.isShown { popoverAnchorIdentity = nil }
+    }
+}
+
+/// One right-click quota-menu pick: the selection string and the account it
+/// belongs to (nil for the primary).
+private final class QuotaMenuChoice: NSObject {
+    let selection: String
+    let accountKey: String?
+
+    init(selection: String, accountKey: String?) {
+        self.selection = selection
+        self.accountKey = accountKey
     }
 }

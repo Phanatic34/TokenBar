@@ -2520,6 +2520,7 @@ private struct DashboardSnapshot {
             payload: payload,
             persistedSelection: defaults.string(forKey: TrayAnimator.quotaSourceKey)
                 ?? QuotaResolver.auto,
+            persistedAccount: TrayAnimator.persistedQuotaAccount(defaults: defaults),
             excluding: ClientRegistry.quotaExcludedClients(),
             cachedRemaining: defaults.object(forKey: TrayAnimator.lastRemainingKey) as? Double,
             defaults: defaults)

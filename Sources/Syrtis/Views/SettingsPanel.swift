@@ -77,6 +77,7 @@ struct SettingsPanel: View {
     @AppStorage(IconColoring.storageKey) private var iconColoringRaw = IconColoring.warningOnly.rawValue
     @AppStorage(TrayAnimator.windowLetterKey) private var showsWindowLetter = true
     @AppStorage(TrayAnimator.quotaSourceKey) private var quotaSource = QuotaResolver.auto
+    @AppStorage(TrayAnimator.quotaAccountKey) private var quotaAccount = ""
     @AppStorage(ClientTray.hideMainItemKey) private var hideMainItem = false
     @AppStorage(ClientTray.displayStyleKey) private var individualDisplayStyle = ClientTray.DisplayStyle.percentage.rawValue
     @AppStorage(ClientTray.enabledKey) private var individualEnabledRaw = ""
@@ -1750,46 +1751,52 @@ struct SettingsPanel: View {
 
     @ViewBuilder
     private func quotaSourcePicker() -> some View {
+        let account: String? = quotaAccount.isEmpty ? nil : quotaAccount
         let canonical = QuotaResolver.canonicalSelection(
-            payload: agentUsage, selection: quotaSource)
-        let selectedClientId = quotaClientId(from: canonical)
-        // Primary accounts only: this picker writes one global selection
-        // string with no account component, and an extra account can offer
-        // windows carded identically to the primary's (both a "session.v1"),
-        // so this list must not offer a choice it cannot actually distinguish
-        // once persisted. An extra account's windows remain visible in the
-        // Agent-limits overview.
-        let agents = (agentUsage?.agents ?? []).filter {
-            $0.error == nil && $0.accountKey == nil && !$0.uniqueCardWindows.isEmpty
+            payload: agentUsage, selection: quotaSource, accountKey: account)
+        let selectedIdentity = quotaClientId(from: canonical).map {
+            AccountIdentity(clientId: $0, accountKey: account)
         }
-        let availableClientIds = agents.map(\.clientId)
-        let clientIds = selectedClientId.map {
-            availableClientIds.contains($0) ? availableClientIds : availableClientIds + [$0]
-        } ?? availableClientIds
-        let selectedAgent = selectedClientId.flatMap { selectedId in
-            agents.first { $0.clientId == selectedId }
+        // Every account of every client. An extra account can offer windows
+        // carded identically to the primary's (both a "session.v1"), so the
+        // account is persisted beside the selection string
+        // (`TrayAnimator.quotaAccountKey`) and each account is its own entry.
+        let agents = (agentUsage?.agents ?? []).filter {
+            $0.error == nil && !$0.uniqueCardWindows.isEmpty
+        }
+        let available = agents.map(\.accountIdentity)
+        let identities = selectedIdentity.map {
+            available.contains($0) ? available : available + [$0]
+        } ?? available
+        let selectedAgent = selectedIdentity.flatMap { selected in
+            agents.first { $0.accountIdentity == selected }
         }
 
         row("Agent") {
             Picker("", selection: Binding(
-                get: { selectedClientId ?? QuotaResolver.auto },
+                get: { selectedIdentity.map(Self.quotaPickerTag) ?? QuotaResolver.auto },
                 set: { next in
                     if next == QuotaResolver.auto {
-                        quotaSource = QuotaResolver.auto
-                    } else if next != selectedClientId,
-                              let agent = agents.first(where: { $0.clientId == next }),
+                        TrayAnimator.persistQuotaSelection(
+                            QuotaResolver.auto, accountKey: nil)
+                    } else if next != selectedIdentity.map(Self.quotaPickerTag),
+                              let agent = agents.first(where: {
+                                  Self.quotaPickerTag($0.accountIdentity) == next
+                              }),
                               let window = agent.uniqueCardWindows.first
                     {
-                        quotaSource = QuotaResolver.selection(
-                            clientId: agent.clientId, cardId: window.cardId)
+                        TrayAnimator.persistQuotaSelection(
+                            QuotaResolver.selection(
+                                clientId: agent.clientId, cardId: window.cardId),
+                            accountKey: agent.accountKey)
                     }
                 }))
             {
                 Text("Auto (tightest window)".localized)
                     .tag(QuotaResolver.auto)
-                ForEach(clientIds, id: \.self) { clientId in
-                    Text(ClientRegistry.style(clientId).displayName)
-                        .tag(clientId)
+                ForEach(identities, id: \.self) { identity in
+                    Text(QuotaSelectionPolicy.sourceTitle(identity))
+                        .tag(Self.quotaPickerTag(identity))
                 }
             }
             .labelsHidden()
@@ -1797,24 +1804,27 @@ struct SettingsPanel: View {
             .frame(maxWidth: 190)
         }
 
-        if let selectedClientId {
+        if let selectedIdentity {
             row("Window") {
                 if let selectedAgent {
                     let availableSelections = Set(selectedAgent.uniqueCardWindows.map {
                         QuotaResolver.selection(
-                            clientId: selectedClientId, cardId: $0.cardId)
+                            clientId: selectedIdentity.clientId, cardId: $0.cardId)
                     })
                     Picker("", selection: Binding(
                         get: { canonical },
                         set: { next in
-                            quotaSource = QuotaResolver.canonicalSelection(
-                                payload: agentUsage, selection: next)
+                            TrayAnimator.persistQuotaSelection(
+                                QuotaResolver.canonicalSelection(
+                                    payload: agentUsage, selection: next,
+                                    accountKey: selectedIdentity.accountKey),
+                                accountKey: selectedIdentity.accountKey)
                         }))
                     {
                         ForEach(selectedAgent.uniqueCardWindows, id: \.cardId) { window in
                             Text(window.label.localized)
                                 .tag(QuotaResolver.selection(
-                                    clientId: selectedClientId, cardId: window.cardId))
+                                    clientId: selectedIdentity.clientId, cardId: window.cardId))
                         }
                         if !availableSelections.contains(canonical) {
                             Text("Unavailable selection".localized)
@@ -1832,6 +1842,13 @@ struct SettingsPanel: View {
                 }
             }
         }
+    }
+
+    /// The Agent picker's tag for one account. Local to the picker; never
+    /// persisted. Uses the window-key shape with an empty card so it cannot
+    /// collide with `QuotaResolver.auto`.
+    private static func quotaPickerTag(_ identity: AccountIdentity) -> String {
+        identity.windowKey(cardId: "")
     }
 
     private func quotaClientId(from selection: String) -> String? {

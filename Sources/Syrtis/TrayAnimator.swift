@@ -42,7 +42,42 @@ final class TrayAnimator {
         d.object(forKey: windowLetterKey) as? Bool ?? true
     }
 
-    static let quotaSourceKey = "tokenbar.quota.source"
+    nonisolated static let quotaSourceKey = "tokenbar.quota.source"
+
+    /// Which account an explicit `quotaSourceKey` selection belongs to: absent
+    /// or empty for the primary account, otherwise that extra account's
+    /// `accountKey`. A separate key rather than a third segment of the
+    /// selection string, because `QuotaResolver` and everything that compares
+    /// a selection's client id would silently stop matching an encoded one
+    /// (see `AccountIdentity`). Auto mode ignores it.
+    nonisolated static let quotaAccountKey = "tokenbar.quota.account"
+
+    nonisolated static func persistedQuotaAccount(
+        defaults d: UserDefaults = .standard
+    ) -> String? {
+        guard let raw = d.string(forKey: quotaAccountKey), !raw.isEmpty else { return nil }
+        return raw
+    }
+
+    /// Writes one menu-bar quota choice. The account is written before an
+    /// explicit selection and cleared after Auto, so an observer that fires
+    /// between the two writes never pairs the new card with a stale account
+    /// in a way that names a window the user did not pick.
+    nonisolated static func persistQuotaSelection(
+        _ selection: String, accountKey: String?, defaults d: UserDefaults = .standard
+    ) {
+        if selection == QuotaResolver.auto {
+            d.set(selection, forKey: quotaSourceKey)
+            d.removeObject(forKey: quotaAccountKey)
+        } else {
+            if let accountKey {
+                d.set(accountKey, forKey: quotaAccountKey)
+            } else {
+                d.removeObject(forKey: quotaAccountKey)
+            }
+            d.set(selection, forKey: quotaSourceKey)
+        }
+    }
 
     private weak var controller: StatusItemController?
     private let source: any UsageDataSource
@@ -144,6 +179,7 @@ final class TrayAnimator {
         let style = d.string(forKey: styleKey) ?? ""
         let animate = d.object(forKey: animateKey).map { String(describing: $0) } ?? ""
         let quotaSource = d.string(forKey: quotaSourceKey) ?? ""
+        let quotaAccount = d.string(forKey: quotaAccountKey) ?? ""
         let lastRemaining = d.object(forKey: lastRemainingKey).map { String(describing: $0) } ?? ""
         let iconColor = d.string(forKey: IconColoring.storageKey) ?? ""
             // The Auto gauge value now depends on the exclusion set, so a hide
@@ -156,7 +192,7 @@ final class TrayAnimator {
         let limitsHidden = d.string(forKey: ClientRegistry.limitsHiddenKey) ?? ""
         let pace = d.string(forKey: AnimationPace.storageKey) ?? ""
         let letter = String(showsWindowLetter(defaults: d))
-        return [style, animate, quotaSource, lastRemaining, iconColor, tabHidden, limitsHidden, pace, letter]
+        return [style, animate, quotaSource, quotaAccount, lastRemaining, iconColor, tabHidden, limitsHidden, pace, letter]
             .joined(separator: "|")
     }
 
@@ -246,6 +282,7 @@ final class TrayAnimator {
             payload: quota,
             persistedSelection: UserDefaults.standard.string(forKey: Self.quotaSourceKey)
                 ?? QuotaResolver.auto,
+            persistedAccount: Self.persistedQuotaAccount(),
             excluding: ClientRegistry.quotaExcludedClients(),
             defaults: source.allowsQuotaCachePersistence ? .standard : nil,
             now: Date())
@@ -270,6 +307,7 @@ final class TrayAnimator {
                         payload: quota,
                         persistedSelection: UserDefaults.standard.string(forKey: Self.quotaSourceKey)
                             ?? QuotaResolver.auto,
+                        persistedAccount: Self.persistedQuotaAccount(),
                         excluding: ClientRegistry.quotaExcludedClients())
                     : nil),
             isTemplate: false)
@@ -294,6 +332,7 @@ final class TrayAnimator {
         return QuotaSelectionPolicy.resolveRemainingPercent(
             payload: quota,
             persistedSelection: persistedSelection,
+            persistedAccount: Self.persistedQuotaAccount(),
             excluding: ClientRegistry.quotaExcludedClients(),
             cachedRemaining: cachedQuotaRemaining)
     }
@@ -304,6 +343,7 @@ final class TrayAnimator {
     nonisolated static func applyQuotaRemaining(
         payload: AgentUsagePayload?,
         persistedSelection: String,
+        persistedAccount: String? = nil,
         excluding: Set<String>,
         cachedRemaining: Double?,
         defaults: UserDefaults?
@@ -312,6 +352,7 @@ final class TrayAnimator {
         let remaining = QuotaSelectionPolicy.resolveRemainingPercent(
             payload: payload,
             persistedSelection: persistedSelection,
+            persistedAccount: persistedAccount,
             excluding: excluding,
             cachedRemaining: cachedRemaining)
         if let remaining {
@@ -321,7 +362,8 @@ final class TrayAnimator {
         }
         if remaining != nil, let payload,
            let resolvedAt = QuotaSelectionPolicy.resolvedAt(
-               payload: payload, persistedSelection: persistedSelection, excluding: excluding)
+               payload: payload, persistedSelection: persistedSelection,
+               persistedAccount: persistedAccount, excluding: excluding)
         {
             defaults?.set(resolvedAt.timeIntervalSince1970, forKey: Self.lastResolvedAtKey)
         } else {
@@ -350,6 +392,7 @@ final class TrayAnimator {
     nonisolated static func readingIsStale(
         payload: AgentUsagePayload?,
         persistedSelection: String,
+        persistedAccount: String? = nil,
         excluding: Set<String>,
         defaults: UserDefaults?,
         now: Date
@@ -357,7 +400,8 @@ final class TrayAnimator {
         guard let defaults else { return false }
         let resolvedAt = payload.map {
             QuotaSelectionPolicy.resolvedAt(
-                payload: $0, persistedSelection: persistedSelection, excluding: excluding)
+                payload: $0, persistedSelection: persistedSelection,
+                persistedAccount: persistedAccount, excluding: excluding)
         } ?? (defaults.object(forKey: lastResolvedAtKey) as? Double)
             .map(Date.init(timeIntervalSince1970:))
         guard let resolvedAt else { return false }
@@ -370,6 +414,7 @@ final class TrayAnimator {
             payload: payload,
             persistedSelection: defaults.string(forKey: Self.quotaSourceKey)
                 ?? QuotaResolver.auto,
+            persistedAccount: Self.persistedQuotaAccount(defaults: defaults),
             excluding: ClientRegistry.quotaExcludedClients(),
             cachedRemaining: cachedQuotaRemaining,
             defaults: source.allowsQuotaCachePersistence ? defaults : nil)
@@ -383,7 +428,8 @@ final class TrayAnimator {
         let persistedSelection = defaults.string(forKey: Self.quotaSourceKey)
             ?? QuotaResolver.auto
         if let migrated = QuotaSelectionPolicy.migrationToPersist(
-            payload: payload, persistedSelection: persistedSelection)
+            payload: payload, persistedSelection: persistedSelection,
+            persistedAccount: Self.persistedQuotaAccount(defaults: defaults))
         {
             defaults.set(migrated, forKey: Self.quotaSourceKey)
         }

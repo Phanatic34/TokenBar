@@ -70,6 +70,7 @@ struct SettingsWindowView: View {
     @AppStorage(ClientRegistry.tabHiddenKey) private var tabsHiddenRaw = ""
     @AppStorage(ClientRegistry.tabOrderKey) private var tabsOrderRaw = ""
     @AppStorage(TrayAnimator.quotaSourceKey) private var quotaSourceRaw = QuotaResolver.auto
+    @AppStorage(TrayAnimator.quotaAccountKey) private var quotaAccountRaw = ""
     @AppStorage(ClientRegistry.limitsHiddenKey) private var limitsHiddenRaw = ""
     @AppStorage(ClaudeExtraRoots.generationKey) private var extraRootsGeneration = 0
 
@@ -92,6 +93,7 @@ struct SettingsWindowView: View {
         return Self.quotaReconciliationID(
             payload: model.agentUsage,
             persistedSelection: quotaSourceRaw,
+            persistedAccount: quotaAccountRaw.isEmpty ? nil : quotaAccountRaw,
             excluding: excluded,
             exclusionSignature: exclusionSignature)
     }
@@ -99,6 +101,7 @@ struct SettingsWindowView: View {
     nonisolated static func quotaReconciliationID(
         payload: AgentUsagePayload?,
         persistedSelection: String,
+        persistedAccount: String? = nil,
         excluding: Set<String>,
         exclusionSignature: String
     ) -> String? {
@@ -110,12 +113,13 @@ struct SettingsWindowView: View {
             let remaining = QuotaSelectionPolicy.resolveRemainingPercent(
                 payload: payload,
                 persistedSelection: persistedSelection,
+                persistedAccount: persistedAccount,
                 excluding: excluding,
                 cachedRemaining: nil)
             let fingerprint = remaining.map { String($0.bitPattern) } ?? "nil"
             payloadIdentity = "legacy:\(payload.generatedAt):\(fingerprint)"
         }
-        return [payloadIdentity, persistedSelection, exclusionSignature]
+        return [payloadIdentity, persistedSelection, persistedAccount ?? "", exclusionSignature]
             .joined(separator: "|")
     }
 
@@ -228,6 +232,7 @@ struct SettingsWindowView: View {
             _ = Self.applyQuotaRemaining(
                 payload: payload,
                 persistedSelection: quotaSourceRaw,
+                persistedAccount: quotaAccountRaw.isEmpty ? nil : quotaAccountRaw,
                 excluding: ClientRegistry.quotaExcludedClients(),
                 defaults: defaults)
         }
@@ -335,6 +340,7 @@ struct SettingsWindowView: View {
     nonisolated static func applyQuotaRemaining(
         payload: AgentUsagePayload?,
         persistedSelection: String,
+        persistedAccount: String? = nil,
         excluding: Set<String>,
         defaults: UserDefaults?
     ) -> Double? {
@@ -342,6 +348,7 @@ struct SettingsWindowView: View {
         return TrayAnimator.applyQuotaRemaining(
             payload: payload,
             persistedSelection: persistedSelection,
+            persistedAccount: persistedAccount,
             excluding: excluding,
             cachedRemaining: cachedRemaining,
             defaults: defaults)
@@ -427,6 +434,8 @@ private struct MenuBarMock: View {
     @AppStorage(IconColoring.storageKey) private var iconColoringRaw = IconColoring.warningOnly.rawValue
     @AppStorage(TrayAnimator.windowLetterKey) private var showsWindowLetter = true
     @AppStorage(TrayAnimator.quotaSourceKey) private var quotaSource = QuotaResolver.auto
+    @AppStorage(TrayAnimator.quotaAccountKey) private var quotaAccountRaw = ""
+    private var quotaAccount: String? { quotaAccountRaw.isEmpty ? nil : quotaAccountRaw }
 
     var body: some View {
         let mode = TrayMode(rawValue: trayModeRaw) ?? .todayTokens
@@ -463,6 +472,7 @@ private struct MenuBarMock: View {
                                 stale: mode == .quotaLeft && TrayAnimator.readingIsStale(
                                     payload: agentUsage,
                                     persistedSelection: quotaSource,
+                                    persistedAccount: quotaAccount,
                                     excluding: ClientRegistry.quotaExcludedClients(),
                                     defaults: UsageDataSources.current.allowsQuotaCachePersistence
                                         ? .standard : nil,
@@ -505,6 +515,7 @@ private struct MenuBarMock: View {
         return QuotaSelectionPolicy.resolveRemainingPercent(
             payload: agentUsage,
             persistedSelection: quotaSource,
+            persistedAccount: quotaAccount,
             excluding: ClientRegistry.quotaExcludedClients(),
             cachedRemaining: cachedRemaining)
     }
@@ -517,6 +528,7 @@ private struct MenuBarMock: View {
             let stale = TrayAnimator.readingIsStale(
                 payload: agentUsage,
                 persistedSelection: quotaSource,
+                persistedAccount: quotaAccount,
                 excluding: ClientRegistry.quotaExcludedClients(),
                 defaults: UsageDataSources.current.allowsQuotaCachePersistence ? .standard : nil,
                 now: Date())
@@ -527,6 +539,7 @@ private struct MenuBarMock: View {
                     ? QuotaSelectionPolicy.resolveWindowLetter(
                         payload: agentUsage,
                         persistedSelection: quotaSource,
+                        persistedAccount: quotaAccount,
                         excluding: ClientRegistry.quotaExcludedClients())
                     : nil))
         } else {

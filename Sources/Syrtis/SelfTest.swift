@@ -6195,6 +6195,66 @@ enum SelfTest {
             expect(letterFor("claude|session.v1") == "H" && letterFor("claude|weekly.v1") == "W"
                        && letterFor(QuotaResolver.auto) == nil && letterFor("claude|model.x.v1") == nil,
                    "the letter follows the selected window; Auto on a learning window gets none; got \([letterFor("claude|session.v1"), letterFor("claude|weekly.v1"), letterFor(QuotaResolver.auto)])")
+            // An extra account can be the menu-bar source. Both accounts offer a
+            // "weekly.v1", so the card id alone cannot tell them apart: the
+            // account is persisted beside the selection and resolves the pick.
+            let acctKey = "/Users/someone/.claude-account2"
+            let acctPayload = try! JSONDecoder().decode(
+                AgentUsagePayload.self,
+                from: Data(#"{"generatedAt":"now","agents":[{"clientId":"claude","source":"oauth","updatedAt":"2026-01-01T00:00:00.000Z","windows":[{"cardId":"weekly.v1","label":"Weekly","usedPercent":94,"remainingPercent":6,"resetsAt":"2026-07-24T00:00:00Z"}]},{"clientId":"claude","accountKey":"/Users/someone/.claude-account2","source":"oauth","updatedAt":"2026-01-02T00:00:00.000Z","windows":[{"cardId":"session.v1","label":"Session","usedPercent":12,"remainingPercent":88,"resetsAt":"2026-07-24T00:00:00Z"},{"cardId":"weekly.v1","label":"Weekly","usedPercent":19,"remainingPercent":81,"resetsAt":"2026-07-24T00:00:00Z"}]}]}"#.utf8))
+            func acctRemaining(_ selection: String, _ account: String?) -> Double? {
+                QuotaSelectionPolicy.resolveRemainingPercent(
+                    payload: acctPayload, persistedSelection: selection,
+                    persistedAccount: account, excluding: [], cachedRemaining: nil)
+            }
+            expect(acctRemaining("claude|weekly.v1", nil) == 6
+                       && acctRemaining("claude|weekly.v1", acctKey) == 81
+                       && acctRemaining("claude|session.v1", acctKey) == 88,
+                   "an explicit pick resolves in the persisted account; got \([acctRemaining("claude|weekly.v1", nil), acctRemaining("claude|weekly.v1", acctKey), acctRemaining("claude|session.v1", acctKey)])")
+            expect(acctRemaining("claude|session.v1", nil) == nil,
+                   "a card only the extra account has must not resolve against the primary")
+            expect(acctRemaining(QuotaResolver.auto, acctKey) == 6,
+                   "Auto ignores the persisted account and still picks the tightest window")
+            expect(QuotaSelectionPolicy.resolvedAt(
+                       payload: acctPayload, persistedSelection: "claude|weekly.v1",
+                       persistedAccount: acctKey, excluding: [])
+                       == ISO8601DateFormatter().date(from: "2026-01-02T00:00:00Z"),
+                   "the reading's age comes from the selected account's snapshot")
+            expect(SettingsWindowView.quotaReconciliationID(
+                       payload: acctPayload, persistedSelection: "claude|weekly.v1",
+                       persistedAccount: nil, excluding: [], exclusionSignature: "")
+                       != SettingsWindowView.quotaReconciliationID(
+                           payload: acctPayload, persistedSelection: "claude|weekly.v1",
+                           persistedAccount: acctKey, excluding: [], exclusionSignature: ""),
+                   "switching only the account must re-reconcile the cached reading")
+            let acctSuite = "selftest.quota.account.\(UUID().uuidString)"
+            if let acctDefaults = UserDefaults(suiteName: acctSuite) {
+                TrayAnimator.persistQuotaSelection(
+                    "claude|weekly.v1", accountKey: acctKey, defaults: acctDefaults)
+                let pickedExtra = acctDefaults.string(forKey: TrayAnimator.quotaSourceKey)
+                    == "claude|weekly.v1"
+                    && TrayAnimator.persistedQuotaAccount(defaults: acctDefaults) == acctKey
+                TrayAnimator.persistQuotaSelection(
+                    "claude|weekly.v1", accountKey: nil, defaults: acctDefaults)
+                let pickedPrimary = TrayAnimator.persistedQuotaAccount(defaults: acctDefaults) == nil
+                TrayAnimator.persistQuotaSelection(
+                    "claude|weekly.v1", accountKey: acctKey, defaults: acctDefaults)
+                TrayAnimator.persistQuotaSelection(
+                    QuotaResolver.auto, accountKey: nil, defaults: acctDefaults)
+                let pickedAuto = acctDefaults.string(forKey: TrayAnimator.quotaSourceKey)
+                    == QuotaResolver.auto
+                    && acctDefaults.object(forKey: TrayAnimator.quotaAccountKey) == nil
+                acctDefaults.set("", forKey: TrayAnimator.quotaAccountKey)
+                let emptyIsPrimary = TrayAnimator.persistedQuotaAccount(defaults: acctDefaults) == nil
+                acctDefaults.removePersistentDomain(forName: acctSuite)
+                expect(pickedExtra && pickedPrimary && pickedAuto && emptyIsPrimary,
+                       "persistQuotaSelection writes and clears the account with the selection; got \([pickedExtra, pickedPrimary, pickedAuto, emptyIsPrimary])")
+            }
+            expect(QuotaSelectionPolicy.sourceTitle(
+                       AccountIdentity(clientId: "claude", accountKey: acctKey))
+                       != QuotaSelectionPolicy.sourceTitle(
+                           AccountIdentity(clientId: "claude", accountKey: nil)),
+                   "the pickers must name an extra account differently from the primary")
             let lettered = TrayIcons.image(
                 style: .ring, remaining: 62, dark: true, coloring: .never, prefix: "H")
             let bare = TrayIcons.image(style: .ring, remaining: 62, dark: true, coloring: .never)

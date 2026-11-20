@@ -3,23 +3,41 @@ import TokenBarCore
 
 /// Shared quota-selection policy for the tray and Settings preview. Both live
 /// and demo callers use the same payload-aware canonical migration.
+///
+/// `persistedAccount` is the account an explicit selection belongs to, read
+/// from `TrayAnimator.quotaAccountKey` beside the selection string: nil for
+/// the primary account (every selection persisted before extra accounts could
+/// be picked), or an extra account's `accountKey`. Auto mode ignores it.
 enum QuotaSelectionPolicy {
+    /// How a menu-bar quota choice names its account: "Claude Code" for the
+    /// primary, "Claude Code · work" for an extra account. Shared by the
+    /// Settings picker and the right-click menu so both name it the same way
+    /// the Agent-limits card does.
+    static func sourceTitle(_ identity: AccountIdentity) -> String {
+        let name = ClientRegistry.style(identity.clientId).displayName
+        guard let label = identity.accountLabel else { return name }
+        return "\(name) · \(label)"
+    }
+
     static func effectiveSelection(
         payload: AgentUsagePayload?,
         persistedSelection: String,
+        persistedAccount: String? = nil,
         excluding: Set<String>
     ) -> String {
-        QuotaResolver.canonicalSelection(payload: payload, selection: persistedSelection)
+        QuotaResolver.canonicalSelection(
+            payload: payload, selection: persistedSelection, accountKey: persistedAccount)
     }
 
     /// Returns a stable card-id selection only when the current payload proves
     /// that a persisted pre-v3 label has one unambiguous migration target.
     static func migrationToPersist(
         payload: AgentUsagePayload?,
-        persistedSelection: String
+        persistedSelection: String,
+        persistedAccount: String? = nil
     ) -> String? {
         let canonical = QuotaResolver.canonicalSelection(
-            payload: payload, selection: persistedSelection)
+            payload: payload, selection: persistedSelection, accountKey: persistedAccount)
         guard canonical != QuotaResolver.auto, canonical != persistedSelection else { return nil }
         return canonical
     }
@@ -27,14 +45,17 @@ enum QuotaSelectionPolicy {
     static func resolve(
         payload: AgentUsagePayload?,
         persistedSelection: String,
+        persistedAccount: String? = nil,
         excluding: Set<String>
     ) -> (clientId: String, accountKey: String?, window: UsageWindow)? {
         let selection = effectiveSelection(
             payload: payload,
             persistedSelection: persistedSelection,
+            persistedAccount: persistedAccount,
             excluding: excluding)
         return QuotaResolver.resolve(
-            payload: payload, selection: selection, excluding: excluding)
+            payload: payload, selection: selection, accountKey: persistedAccount,
+            excluding: excluding)
     }
 
     /// One letter naming the selected window's length, drawn in front of the
@@ -59,11 +80,13 @@ enum QuotaSelectionPolicy {
     static func resolveWindowLetter(
         payload: AgentUsagePayload?,
         persistedSelection: String,
+        persistedAccount: String? = nil,
         excluding: Set<String>
     ) -> String? {
         windowLetter(durationSeconds: resolve(
             payload: payload,
             persistedSelection: persistedSelection,
+            persistedAccount: persistedAccount,
             excluding: excluding)?.window.durationSeconds)
     }
 
@@ -72,6 +95,7 @@ enum QuotaSelectionPolicy {
     static func resolveRemainingPercent(
         payload: AgentUsagePayload?,
         persistedSelection: String,
+        persistedAccount: String? = nil,
         excluding: Set<String>,
         cachedRemaining: Double?
     ) -> Double? {
@@ -79,6 +103,7 @@ enum QuotaSelectionPolicy {
         guard let remaining = resolve(
             payload: payload,
             persistedSelection: persistedSelection,
+            persistedAccount: persistedAccount,
             excluding: excluding)?.window.remainingPercent,
             remaining.isFinite
         else { return nil }
@@ -94,10 +119,12 @@ enum QuotaSelectionPolicy {
     static func resolvedAt(
         payload: AgentUsagePayload,
         persistedSelection: String,
+        persistedAccount: String? = nil,
         excluding: Set<String>
     ) -> Date? {
         guard let resolved = resolve(
-            payload: payload, persistedSelection: persistedSelection, excluding: excluding),
+            payload: payload, persistedSelection: persistedSelection,
+            persistedAccount: persistedAccount, excluding: excluding),
             let agent = payload.agents.first(where: {
                 $0.clientId == resolved.clientId && $0.accountKey == resolved.accountKey
             }),
