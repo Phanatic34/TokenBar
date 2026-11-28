@@ -9351,6 +9351,73 @@ enum SelfTest {
         expect((longBars.first?.totalTokens ?? 0) > 0 && (longBars.last?.totalTokens ?? 0) > 0,
             "both endpoints of the long series carry their activity")
 
+        // The 2D chart keeps showing the latest day through the layout changes
+        // a popover open goes through. SwiftUI's trailing anchor recomputes a
+        // shrink against the OLD width and leaves the chart short by exactly
+        // the shrink — 105pt left it about nine days behind — so the chart
+        // re-pins itself after each width or day-count change. Hosted for real:
+        // the drift lives in SwiftUI's scroll anchoring, not in our math.
+        // Mutation: dropping the re-pin fails the shrink; letting the bar snap
+        // rewrite the re-pin's anchored target leaves it a viewport short.
+        do {
+            _ = NSApplication.shared
+            func pinBars(end: String) -> [DayBar] {
+                DayBars.build(
+                    payload: activityPayload(end: end, days: [
+                        activityDay("vis", "2026-01-10"), activityDay("vis", end)]),
+                    clientIds: ["vis"], stackBy: .agent, colors: chartColors,
+                    rangeStart: "2026-01-10", rangeEnd: end, endFallback: end)
+            }
+            func pinChart(_ bars: [DayBar]) -> AnyView {
+                AnyView(ScrollingBarChart(bars: bars, metric: .tokens, regrowKey: "selftest")
+                    .environment(TooltipHost()))
+            }
+            func firstScrollView(_ view: NSView) -> NSScrollView? {
+                if let scroll = view as? NSScrollView { return scroll }
+                for child in view.subviews {
+                    if let scroll = firstScrollView(child) { return scroll }
+                }
+                return nil
+            }
+            let bars = pinBars(end: "2026-07-05")
+            let host = NSHostingView(rootView: pinChart(bars))
+            let window = NSWindow(
+                contentRect: NSRect(x: -20000, y: -20000, width: 470, height: 200),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = host
+            /// Bars between the visible window's first bar and the latest
+            /// window's first bar: 0 means the latest day is the last one shown.
+            func daysBehind() -> Double? {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
+                host.layoutSubtreeIfNeeded()
+                guard let scroll = firstScrollView(host), let document = scroll.documentView else {
+                    return nil
+                }
+                let slot = (scroll.contentView.bounds.width + 3) / CGFloat(DayBars.window)
+                let count = (document.frame.width + 3) / slot
+                return Double(count - CGFloat(DayBars.window) - scroll.contentView.bounds.origin.x / slot)
+            }
+            let opened = daysBehind()
+            window.setContentSize(NSSize(width: 365, height: 200))
+            let shrunk = daysBehind()
+            host.rootView = pinChart(pinBars(end: "2026-07-13"))
+            let moreDays = daysBehind()
+            window.orderOut(nil)
+            func atLatest(_ behind: Double?) -> Bool { behind.map { abs($0) < 0.05 } ?? false }
+            expect(bars.count == 177 && atLatest(opened) && atLatest(shrunk) && atLatest(moreDays),
+                "usage chart: the latest day stays in view after opening, a 105pt shrink, and 8 more days "
+                    + "(days behind: \(opened.map { String(format: "%.2f", $0) } ?? "nil"), "
+                    + "\(shrunk.map { String(format: "%.2f", $0) } ?? "nil"), "
+                    + "\(moreDays.map { String(format: "%.2f", $0) } ?? "nil"))")
+            // The user's own scroll decides whether it keeps following: a rest
+            // on the latest window (within half a bar) does, one bar back does not.
+            expect(ScrollingBarChart.restsOnLatest(offset: 100, maxOffset: 100, slot: 10)
+                    && ScrollingBarChart.restsOnLatest(offset: 96, maxOffset: 100, slot: 10)
+                    && !ScrollingBarChart.restsOnLatest(offset: 90, maxOffset: 100, slot: 10),
+                "usage chart: a scroll resting on the latest window keeps following it, one bar back stops")
+        }
+
         // `PopoverTooltipPlacement` still places the cards that have not moved
         // to the shared TooltipHost layer (window/quota/models/trend panels).
         let viewport = CGRect(x: 100, y: 200, width: 400, height: 300)
