@@ -216,7 +216,7 @@ struct UsageChartCard: View {
 /// bar slot mutates scrollSlotIndex, and if the parent card owned that state
 /// each crossing would also rebuild the full DayBar series (O(history)) and
 /// the legend — the scroll loop only pays for this view's body.
-private struct ScrollingBarChart: View {
+struct ScrollingBarChart: View {
     let bars: [DayBar]
     let metric: ChartMetric
     /// Changes when the bars are re-derived (metric or stacking), which is what
@@ -242,10 +242,19 @@ private struct ScrollingBarChart: View {
     /// per-frame scroll callback compares/updates it without invalidating the
     /// view. Only the any-movement check in applyScrollMetrics reads it.
     @State private var preciseOffset = ScrollOffsetBox()
+    /// Whether the chart keeps showing the latest window through layout
+    /// changes. Every popover open starts on it; the user scrolling away from
+    /// the latest day turns it off, and scrolling back to it turns it on again.
+    @State private var followsLatest = true
+    /// Set while a trackpad scroll the user drives is under way, so the idle
+    /// phase that ends it can tell the user's scroll from a layout change.
+    @State private var userScrolling = false
 
     private static let chartHeight: CGFloat = 150
     private static let gap: CGFloat = 3
     private static let scrollSpace = "usageChartScroll"
+    /// Marks the latest day's trailing edge: the target of the re-pin.
+    private static let latestDayAnchor = "usageChartLatestDay"
 
     var body: some View {
         // A window of bars fills the viewport; the full series scrolls behind
@@ -261,70 +270,88 @@ private struct ScrollingBarChart: View {
                 let contentWidth = slot * CGFloat(bars.count) - Self.gap
                 let maxValue = max(bars.map(barTotal).max() ?? 1, metric == .cost ? 0.000001 : 1)
 
-                let scroll = ScrollView(.horizontal, showsIndicators: false) {
-                    canvas(
-                        barWidth: barWidth, maxValue: maxValue,
-                        range: drawableRange())
-                        .frame(width: contentWidth, height: Self.chartHeight)
-                        .panelChartRegrow(regrowKey)
-                        // A mouse wheel only reports vertical deltas; this turns
-                        // them into bar-by-bar horizontal scrolling. Inside the
-                        // content so it resolves this chart's NSScrollView.
-                        .background(HorizontalWheelScroll(quantum: slot))
-                        .onContinuousHover { phase in
-                            switch phase {
-                            case let .active(point):
-                                let index = Int(point.x / (barWidth + Self.gap))
-                                guard bars.indices.contains(index), !bars[index].isEmpty else {
+                ScrollViewReader { proxy in
+                    let scroll = ScrollView(.horizontal, showsIndicators: false) {
+                        canvas(
+                            barWidth: barWidth, maxValue: maxValue,
+                            range: drawableRange())
+                            .frame(width: contentWidth, height: Self.chartHeight)
+                            .overlay(alignment: .trailing) {
+                                Color.clear.frame(width: 1, height: 1).id(Self.latestDayAnchor)
+                            }
+                            .panelChartRegrow(regrowKey)
+                            // A mouse wheel only reports vertical deltas; this turns
+                            // them into bar-by-bar horizontal scrolling. Inside the
+                            // content so it resolves this chart's NSScrollView.
+                            .background(HorizontalWheelScroll(quantum: slot, onScroll: { atTrailingEdge in
+                                if followsLatest != atTrailingEdge { followsLatest = atTrailingEdge }
+                            }))
+                            .onContinuousHover { phase in
+                                switch phase {
+                                case let .active(point):
+                                    let index = Int(point.x / (barWidth + Self.gap))
+                                    guard bars.indices.contains(index), !bars[index].isEmpty else {
+                                        hoverDate = nil
+                                        tooltipHost.hide(owner: Self.tooltipOwner)
+                                        return
+                                    }
+                                    // Map the content-space cursor into the popover
+                                    // viewport (subtract the scrolled distance) so the
+                                    // root layer places the panel over the whole
+                                    // popover. The slot-quantized offset is exact
+                                    // here: hover only fires at rest (any movement
+                                    // drops it), and the snap behavior parks resting
+                                    // offsets on slot multiples.
+                                    let frame = geo.frame(in: .named(PopoverViewport.space))
+                                    let anchor = CGPoint(
+                                        x: frame.minX + point.x - CGFloat(scrollSlotIndex) * chartSlot,
+                                        y: frame.minY + point.y)
+                                    // Rebuild the panel only on crossing into another
+                                    // bar; within a bar just re-anchor it to the cursor.
+                                    if hoverDate == bars[index].date,
+                                       tooltipHost.isActive(owner: Self.tooltipOwner) {
+                                        tooltipHost.move(owner: Self.tooltipOwner, to: anchor)
+                                    } else {
+                                        hoverDate = bars[index].date
+                                        tooltipHost.show(owner: Self.tooltipOwner, at: anchor) {
+                                            tooltip(bars[index])
+                                        }
+                                    }
+                                case .ended:
                                     hoverDate = nil
                                     tooltipHost.hide(owner: Self.tooltipOwner)
-                                    return
                                 }
-                                // Map the content-space cursor into the popover
-                                // viewport (subtract the scrolled distance) so the
-                                // root layer places the panel over the whole
-                                // popover. The slot-quantized offset is exact
-                                // here: hover only fires at rest (any movement
-                                // drops it), and the snap behavior parks resting
-                                // offsets on slot multiples.
-                                let frame = geo.frame(in: .named(PopoverViewport.space))
-                                let anchor = CGPoint(
-                                    x: frame.minX + point.x - CGFloat(scrollSlotIndex) * chartSlot,
-                                    y: frame.minY + point.y)
-                                // Rebuild the panel only on crossing into another
-                                // bar; within a bar just re-anchor it to the cursor.
-                                if hoverDate == bars[index].date,
-                                   tooltipHost.isActive(owner: Self.tooltipOwner) {
-                                    tooltipHost.move(owner: Self.tooltipOwner, to: anchor)
-                                } else {
-                                    hoverDate = bars[index].date
-                                    tooltipHost.show(owner: Self.tooltipOwner, at: anchor) {
-                                        tooltip(bars[index])
-                                    }
-                                }
-                            case .ended:
-                                hoverDate = nil
-                                tooltipHost.hide(owner: Self.tooltipOwner)
                             }
-                        }
-                    // Preference-based tracking only reports the initial layout
-                    // on macOS — frames aren't republished while scrolling — so
-                    // it merely seeds slot/offset for the .v14 path; live
-                    // updates come from onScrollGeometryChange below (15+).
-                    .background(
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: ScrollMetricsKey.self,
-                                value: ScrollMetrics(
-                                    offset: -proxy.frame(in: .named(Self.scrollSpace)).minX,
-                                    slot: slot))
-                        })
+                        // Preference-based tracking only reports the initial layout
+                        // on macOS — frames aren't republished while scrolling — so
+                        // it merely seeds slot/offset for the .v14 path; live
+                        // updates come from onScrollGeometryChange below (15+).
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: ScrollMetricsKey.self,
+                                    value: ScrollMetrics(
+                                        offset: -proxy.frame(in: .named(Self.scrollSpace)).minX,
+                                        slot: slot))
+                            })
+                    }
+                    .coordinateSpace(name: Self.scrollSpace)
+                    // Opens on the latest window. It does not hold it on its own:
+                    // when the chart narrows, SwiftUI re-anchors against the OLD
+                    // width and leaves the chart short by exactly the shrink (a
+                    // popover open that narrowed it ~105pt hid the last nine days).
+                    .defaultScrollAnchor(.trailing)
+                    .scrollTargetBehavior(BarSnapTargetBehavior(slot: slot))
+                    .onPreferenceChange(ScrollMetricsKey.self) { applyScrollMetrics($0) }
+                    // So after any change that moves the trailing edge — the bar
+                    // width or the number of days — put the latest day back in view,
+                    // unless the user has scrolled away from it.
+                    .onChange(of: LayoutKey(slot: slot, count: bars.count)) {
+                        guard followsLatest else { return }
+                        proxy.scrollTo(Self.latestDayAnchor, anchor: .trailing)
+                    }
+                    trackingScrollGeometry(scroll)
                 }
-                .coordinateSpace(name: Self.scrollSpace)
-                .defaultScrollAnchor(.trailing)
-                .scrollTargetBehavior(BarSnapTargetBehavior(slot: slot))
-                .onPreferenceChange(ScrollMetricsKey.self) { applyScrollMetrics($0) }
-                trackingScrollGeometry(scroll)
             }
             .frame(height: Self.chartHeight)
             // The chart can be switched out (3D toggle, tab change) while
@@ -484,9 +511,51 @@ private struct ScrollingBarChart: View {
             } action: { _, metrics in
                 applyScrollMetrics(metrics)
             }
+            .onScrollPhaseChange { _, phase, context in
+                noteScrollPhase(phase, geometry: context.geometry)
+            }
         } else {
+            // No scroll phases before macOS 15: a trackpad scroll can't turn
+            // `followsLatest` off there, so a later layout change returns the
+            // chart to the latest day even after the user scrolled back.
             scroll
         }
+    }
+
+    /// Only the user's own scrolling decides whether the chart follows the
+    /// latest day: when a scroll they drove comes to rest, it follows again
+    /// exactly when it rests on the latest window. A layout change never goes
+    /// through `.interacting`, so it can't switch following off.
+    @available(macOS 15.0, *)
+    private func noteScrollPhase(_ phase: ScrollPhase, geometry: ScrollGeometry) {
+        switch phase {
+        case .interacting, .decelerating:
+            if !userScrolling { userScrolling = true }
+        case .idle:
+            guard userScrolling else { return }
+            userScrolling = false
+            let slot = (geometry.containerSize.width + Self.gap) / CGFloat(DayBars.window)
+            let follows = Self.restsOnLatest(
+                offset: geometry.contentOffset.x + geometry.contentInsets.leading,
+                maxOffset: geometry.contentSize.width - geometry.containerSize.width,
+                slot: slot)
+            if followsLatest != follows { followsLatest = follows }
+        default:
+            break
+        }
+    }
+
+    /// Whether a resting offset shows the latest window: within half a bar of
+    /// the trailing edge (a snapped rest lands on it exactly).
+    static func restsOnLatest(offset: CGFloat, maxOffset: CGFloat, slot: CGFloat) -> Bool {
+        offset >= maxOffset - slot / 2
+    }
+
+    /// What the latest-day re-pin keys on: the bar slot (the chart's width) and
+    /// the number of days. A change in either moves the trailing edge.
+    private struct LayoutKey: Equatable {
+        let slot: CGFloat
+        let count: Int
     }
 
     private func applyScrollMetrics(_ metrics: ScrollMetrics) {
@@ -531,7 +600,11 @@ private struct ScrollingBarChart: View {
     private struct BarSnapTargetBehavior: ScrollTargetBehavior {
         let slot: CGFloat
         func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-            guard slot > 0 else { return }
+            // A programmatic scrollTo (the latest-day re-pin) hands over the
+            // target item's rect plus an anchor, not a viewport origin.
+            // Snapping that rect as an origin parks the chart a whole viewport
+            // short of the latest day, so only anchorless targets are snapped.
+            guard slot > 0, target.anchor == nil else { return }
             let maxOffset = max(context.contentSize.width - context.containerSize.width, 0)
             let snapped = (target.rect.origin.x / slot).rounded() * slot
             target.rect.origin.x = min(max(snapped, 0), maxOffset)

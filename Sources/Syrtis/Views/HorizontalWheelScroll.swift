@@ -16,10 +16,15 @@ struct HorizontalWheelScroll: NSViewRepresentable {
     /// that behavior, and the chart's tooltip anchoring assumes a slot-aligned
     /// offset. Nil scrolls freely by the wheel's own distance.
     var quantum: CGFloat? = nil
+    /// Called after a redirected wheel event moves the row, with whether it now
+    /// rests on the trailing edge. The usage chart uses it to tell the user
+    /// scrolling back in time apart from a layout change.
+    var onScroll: ((_ atTrailingEdge: Bool) -> Void)? = nil
 
     func makeNSView(context: Context) -> WheelRedirectView { WheelRedirectView() }
     func updateNSView(_ view: WheelRedirectView, context: Context) {
         view.quantum = quantum.flatMap { $0 > 0 ? $0 : nil }
+        view.onScroll = onScroll
     }
 
     /// The clamped horizontal origin after stepping by `step`, and whether it
@@ -72,6 +77,7 @@ struct HorizontalWheelScroll: NSViewRepresentable {
     final class WheelRedirectView: NSView {
         private var monitor: Any?
         var quantum: CGFloat?
+        var onScroll: ((Bool) -> Void)?
         /// Smooth-scroll distance not yet worth a whole quantum.
         private var pending: CGFloat = 0
 
@@ -133,6 +139,7 @@ struct HorizontalWheelScroll: NSViewRepresentable {
                     origin.x = newOriginX
                     clip.setBoundsOrigin(origin)
                     scroll.reflectScrolledClipView(clip)
+                    onScroll?(newOriginX >= maxX)
                 }
                 return true
             }
@@ -148,6 +155,7 @@ struct HorizontalWheelScroll: NSViewRepresentable {
             origin.x = newOriginX
             clip.setBoundsOrigin(origin)
             scroll.reflectScrolledClipView(clip)
+            onScroll?(newOriginX >= maxX)
             return true
         }
 
