@@ -500,10 +500,41 @@ fn run_on_caller_pool(name: &str, body: impl FnOnce() -> *mut c_char) -> *mut c_
                 }
             }
             let job = AssertSend(body);
-            return pool.install(move || job.run()).0;
+            return install_one_at_a_time(pool, &BACKGROUND_TURN, move || job.run()).0;
         }
     }
     body()
+}
+
+/// Whose turn it is to run on `BACKGROUND_POOL`. See `install_one_at_a_time`.
+static BACKGROUND_TURN: Mutex<()> = Mutex::new(());
+
+/// `pool.install(job)`, with callers taking turns outside the pool instead of
+/// queueing inside it.
+///
+/// A second job must never sit in the pool's queue while the first runs. A
+/// rayon worker that blocks on another pool (a scan handing its parse to the
+/// engine's scan pool) does not sleep: it runs whatever else is queued in its
+/// own pool, on top of the job it is in the middle of. For `tb_graph` that
+/// second job joins the graph compute already in flight (`shared_compute`) and
+/// waits for it on a condition variable, but that compute is the frame
+/// underneath it on the same stack, so it can never finish. The worker is then
+/// gone for good, every later graph call waits behind it, and each of those
+/// holds one of Swift's cooperative threads until none are left and nothing
+/// else in the app runs either (the quota poll included, which is how this was
+/// found: a menu-bar reading that stayed stale for hours).
+///
+/// With the turn taken first, the worker's queue is empty while a job runs, so
+/// there is nothing for it to pick up. Callers still run one at a time, in the
+/// order the mutex hands out. A panicking job poisons the mutex; the turn is
+/// only an ordering token, so the next caller takes it anyway.
+fn install_one_at_a_time<R: Send>(
+    pool: &rayon::ThreadPool,
+    turn: &Mutex<()>,
+    job: impl FnOnce() -> R + Send,
+) -> R {
+    let _turn = turn.lock().unwrap_or_else(|p| p.into_inner());
+    pool.install(job)
 }
 
 /// year → (computed-at, source token, mapped graph payload). Same role as
@@ -3723,6 +3754,56 @@ mod tests {
             }
         });
         (calls.load(Ordering::SeqCst), result, independent)
+    }
+
+    /// The hang this guards against, without the graph: a job on a one-worker
+    /// pool blocks on a second pool while another caller wants the same
+    /// worker. With a plain `pool.install` the second job is queued in the
+    /// worker's own pool and the worker runs it on top of the first (checked
+    /// by swapping `install_one_at_a_time` for `pool.install` here: `nested`
+    /// is then true). Had that second job waited for the first, as a joining
+    /// `tb_graph` does, neither would ever return.
+    #[test]
+    fn a_background_job_never_runs_on_top_of_another() {
+        use std::sync::atomic::AtomicBool;
+        let background = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+        let other = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+        let turn = Mutex::new(());
+        let running = AtomicBool::new(false);
+        let nested = AtomicBool::new(false);
+        let (first_started_tx, first_started) = mpsc::channel::<()>();
+        let second_asked = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                install_one_at_a_time(&background, &turn, || {
+                    running.store(true, Ordering::SeqCst);
+                    first_started_tx.send(()).unwrap();
+                    // Block on another pool, as a scan does, until the second
+                    // caller has asked for this worker and had time to be
+                    // picked up by it.
+                    other.install(|| {
+                        while !second_asked.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        std::thread::sleep(Duration::from_millis(300));
+                    });
+                    running.store(false, Ordering::SeqCst);
+                });
+            });
+            first_started.recv().unwrap();
+            scope.spawn(|| {
+                second_asked.store(true, Ordering::SeqCst);
+                install_one_at_a_time(&background, &turn, || {
+                    if running.load(Ordering::SeqCst) {
+                        nested.store(true, Ordering::SeqCst);
+                    }
+                });
+            });
+        });
+        assert!(
+            !nested.load(Ordering::SeqCst),
+            "the second job ran while the first was still on the worker's stack"
+        );
     }
 
     #[test]
