@@ -891,3 +891,6 @@
 "Linked devices will see this name." = "已連結的裝置會看到這個名稱。";
 "◌ Getting usage from %@… The first time needs to scan its records, about 1 minute" = "◌ 正在向 %@ 取得用量…首次需要掃描紀錄，約 1 分鐘";
 "The cost for %@ may be incomplete (its price data is incomplete). Tokens and message counts are included in the totals." = "%@ 的費用可能不完整（那台的價格資料不齊）。token 與訊息數已合計。";
+"Main account (~/.claude)" = "主帳號（~/.claude）";
+"Name" = "名稱";
+"Shown instead of the folder name, for example Pro or Team. Leave empty to use the folder name." = "取代資料夾名稱顯示，例如 Pro 或 Team。留空就顯示資料夾名稱。";

@@ -1158,9 +1158,16 @@ struct SettingsPanel: View {
             // refused entry stays listed, marked, so nothing the user added
             // disappears silently; it reaches neither registry.
             let refusedClaudeRoots = claudeRoots.refused(for: claudeExtraRoots)
+            // The primary first: it is never in the folder list, but it can
+            // take a name too, which is what tells "Claude Code" apart from
+            // an extra account's "Claude Code <name>" once both are named.
+            row(AccountsCopy.mainAccount) {
+                ClaudeAccountNameField(accountKey: nil)
+            }
             ForEach(Array(claudeExtraRoots.enumerated()), id: \.element) { index, path in
                 row(path) {
                     HStack(spacing: 6) {
+                        ClaudeAccountNameField(accountKey: path)
                         if refusedClaudeRoots[index] != nil {
                             Image(systemName: "xmark.octagon.fill")
                                 .font(.caption2)
@@ -1176,6 +1183,7 @@ struct SettingsPanel: View {
                         Button {
                             claudeExtraRoots.removeAll { $0 == path }
                             commitClaudeExtraRoots()
+                            ClaudeAccountNames.prune(keeping: claudeExtraRoots)
                         } label: {
                             Image(systemName: "minus.circle")
                                 .foregroundStyle(.secondaryAdaptive)
@@ -2039,6 +2047,11 @@ enum AccountsCopy {
     // (and the SelfTest check over it) covers every one.
     static let folderMissing = "Folder not found. Kept in case the drive is disconnected or the path needs fixing."
     static let addConfigDir = "Add config dir…"
+    /// The primary Claude account's row, above the extra folders.
+    static let mainAccount = "Main account (~/.claude)"
+    /// Placeholder and help of the name field on each Claude account row.
+    static let namePlaceholder = "Name"
+    static let nameHelp = "Shown instead of the folder name, for example Pro or Team. Leave empty to use the folder name."
     static let addFolder = "Add folder…"
     static let addPrompt = "Add"
     static let removeHelp = "Remove"
@@ -2107,10 +2120,36 @@ enum AccountsCopy {
     /// `antigravity` are intentionally the same in every language.
     static let translated = [page, moreDetails, claudeSummary, dshSummary, dshDetails, antigravitySummary,
                              autoToggle, piSummary, cursorSummary, removeNamed, folderMissing, addConfigDir,
+                             mainAccount, namePlaceholder, nameHelp,
                              addFolder, addPrompt, removeHelp, unreadableFolders, rejectedPaths, capturing,
                              captureCurrent, autoPaused, autoUnavailable]
         + claudeDetails + refusalSentences + piDetails + antigravityDetails + antigravityConfirm
         + antigravityMessages + CursorSync.Copy.all
+}
+
+/// The name field on one Claude account row. Writes on every edit: the stored
+/// value is one small string, and nothing polls on it. The popover is rebuilt
+/// each time it opens and the right-click menu each time it is shown, so both
+/// pick the new name up without a signal.
+private struct ClaudeAccountNameField: View {
+    let accountKey: String?
+    @State private var text: String
+
+    init(accountKey: String?) {
+        self.accountKey = accountKey
+        _text = State(initialValue: ClaudeAccountNames.name(for: accountKey) ?? "")
+    }
+
+    var body: some View {
+        TextField(AccountsCopy.namePlaceholder.localized, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .font(.caption)
+            .frame(width: 110)
+            .help(AccountsCopy.nameHelp.localized)
+            .onChange(of: text) { _, new in
+                ClaudeAccountNames.setName(new, for: accountKey)
+            }
+    }
 }
 
 /// ⓘ next to a section header; the popover holds the long explanation.

@@ -148,6 +148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Captured Antigravity accounts: same in-memory registry story. The
         // label resolver goes first so no card can render a key as its label.
         AntigravityAccounts.installLabelResolver()
+        // Names the user gave Claude accounts, read the same way.
+        ClaudeAccountNames.installLabelResolver()
         AntigravityAccounts.apply()
 
         // After the Syrtis rename, repoint a Dock tile still pinned to the

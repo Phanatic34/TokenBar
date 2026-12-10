@@ -18446,6 +18446,46 @@ enum SelfTest {
             "M3-k the primary row stays unqualified, an extra row is labelled by its basename, "
                 + "two accounts differ, and no home path reaches the heading")
 
+        // Account names. A name the user gives a Claude account replaces the
+        // folder label everywhere, the primary's missing label included; an
+        // empty name changes nothing; the tooltip still names the folder; and
+        // other clients never see a Claude name.
+        let namesSuite = "selftest.claude.accountNames.\(UUID().uuidString)"
+        if let namesDefaults = UserDefaults(suiteName: namesSuite) {
+            let team = "/Users/someone/.claude-account2"
+            ClaudeAccountNames.installLabelResolver(defaults: namesDefaults)
+            let unnamed = [
+                AccountIdentity(clientId: "claude", accountKey: nil).accountLabel,
+                AccountIdentity(clientId: "claude", accountKey: team).accountLabel,
+            ]
+            ClaudeAccountNames.setName("  Pro ", for: nil, defaults: namesDefaults)
+            ClaudeAccountNames.setName("Team", for: team, defaults: namesDefaults)
+            let primary = AccountIdentity(clientId: "claude", accountKey: nil)
+            let extra = AccountIdentity(clientId: "claude", accountKey: team)
+            let named = [primary.accountLabel, extra.accountLabel]
+            let titlesDiffer = QuotaSelectionPolicy.sourceTitle(primary)
+                != QuotaSelectionPolicy.sourceTitle(extra)
+            let tooltipIsPath = extra.accountTooltip == team
+            let codexUntouched = AccountIdentity(clientId: "codex", accountKey: nil).accountLabel == nil
+            ClaudeAccountNames.setName("   ", for: team, defaults: namesDefaults)
+            let cleared = AccountIdentity(clientId: "claude", accountKey: team).accountLabel
+            ClaudeAccountNames.setName("Team", for: team, defaults: namesDefaults)
+            ClaudeAccountNames.prune(keeping: [], defaults: namesDefaults)
+            let afterPrune = ClaudeAccountNames.load(defaults: namesDefaults)
+            AccountIdentity.claudeAccountName = { _ in nil }
+            namesDefaults.removePersistentDomain(forName: namesSuite)
+            expect(unnamed == [nil, ".claude-account2"],
+                   "an unnamed Claude account keeps today's label; got \(unnamed)")
+            expect(named == ["Pro", "Team"],
+                   "a name replaces the label for the primary and an extra account, trimmed; got \(named)")
+            expect(titlesDiffer && tooltipIsPath && codexUntouched,
+                   "named accounts get distinct titles, the tooltip still names the folder, other clients are untouched")
+            expect(cleared == ".claude-account2",
+                   "a blank name clears the entry and the folder label comes back; got \(String(describing: cleared))")
+            expect(afterPrune == [ClaudeAccountNames.primaryKey: "Pro"],
+                   "removing a folder drops its name and keeps the primary's; got \(afterPrune)")
+        }
+
         // M3-l. And the Overview's one-line answer has to carry it too.
         //
         // `M3-k` covers the derivation; it cannot see a caller that has the

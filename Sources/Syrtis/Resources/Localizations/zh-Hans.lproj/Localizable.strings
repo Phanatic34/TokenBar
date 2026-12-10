@@ -884,3 +884,6 @@
 "Linked devices will see this name." = "已连接的设备会看到这个名称。";
 "◌ Getting usage from %@… The first time needs to scan its records, about 1 minute" = "◌ 正在向 %@ 获取用量…首次需要扫描记录，约 1 分钟";
 "The cost for %@ may be incomplete (its price data is incomplete). Tokens and message counts are included in the totals." = "%@ 的费用可能不完整（那台设备的价格数据不全）。token 数与消息数已合计。";
+"Main account (~/.claude)" = "主账户（~/.claude）";
+"Name" = "名称";
+"Shown instead of the folder name, for example Pro or Team. Leave empty to use the folder name." = "代替文件夹名称显示，例如 Pro 或 Team。留空则显示文件夹名称。";

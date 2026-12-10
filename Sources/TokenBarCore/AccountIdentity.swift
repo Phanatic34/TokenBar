@@ -53,7 +53,15 @@ public struct AccountIdentity: Hashable, Sendable {
     /// two views derive separately is the label they eventually derive
     /// differently, and the reader has no way to tell that the "work" in the
     /// limits card and the "work" in the overview line mean the same account.
+    ///
+    /// A name the user gave a Claude account (`claudeAccountName`) wins over
+    /// all of the above, the primary's included: naming the primary is how
+    /// the two Claude sections stop reading "Claude Code" and "Claude Code
+    /// .claude-account2".
     public var accountLabel: String? {
+        if clientId == Self.claudeClientId, let name = Self.claudeAccountName(accountKey) {
+            return name
+        }
         guard let accountKey else { return nil }
         if clientId == Self.antigravityClientId {
             // Never the key: it is derived from the Google account id. A key
@@ -80,6 +88,12 @@ public struct AccountIdentity: Hashable, Sendable {
     public var hasLocalUsage: Bool { accountKey == nil || clientId == "claude" }
 
     public static let antigravityClientId = "antigravity"
+    public static let claudeClientId = "claude"
+
+    /// The name the user gave a Claude account, by `accountKey` (nil for the
+    /// primary), from the app's settings (`ClaudeAccountNames.installLabelResolver`).
+    /// Nil when the account has no name. Set once at launch, or by the selftest.
+    nonisolated(unsafe) public static var claudeAccountName: @Sendable (String?) -> String? = { _ in nil }
 
     /// Label for a captured Antigravity account's key, from the app's account
     /// registry (`AntigravityAccounts.installLabelResolver`). Nil when the key
