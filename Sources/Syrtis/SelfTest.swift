@@ -18486,6 +18486,51 @@ enum SelfTest {
                    "removing a folder drops its name and keeps the primary's; got \(afterPrune)")
         }
 
+        // Solid backgrounds. Glass stays the default for a missing or unknown
+        // stored value; every solid style paints both the window and the cards;
+        // each half of a pair sits where its text stays readable (dark under
+        // 2% relative luminance for white text, light over 70% for black
+        // text); and cards are one step lighter than the window in both
+        // appearances, so they stay visible.
+        func surfaceLuminance(_ color: NSColor, dark: Bool) -> Double {
+            var resolved: NSColor?
+            NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                resolved = color.usingColorSpace(.sRGB)
+            }
+            guard let c = resolved else { return -1 }
+            func lin(_ v: CGFloat) -> Double {
+                let v = Double(v)
+                return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent)
+        }
+        expect(SurfaceStyle.stored("") == .glass && SurfaceStyle.stored("nonsense") == .glass
+                   && SurfaceStyle.stored("blue") == .blue,
+               "an unknown or missing background is glass, a stored one is kept")
+        expect(SurfaceStyle.glass.window == nil && SurfaceStyle.glass.card == nil && !SurfaceStyle.glass.isSolid,
+               "glass paints nothing, so the translucent look is unchanged")
+        var surfaceProblems: [String] = []
+        var darkWindows: [Double] = []
+        for style in SurfaceStyle.allCases where style.isSolid {
+            guard let window = style.windowNSColor, let card = style.cardNSColor else {
+                surfaceProblems.append("\(style) has no colour"); continue
+            }
+            let lw = surfaceLuminance(window, dark: false), lc = surfaceLuminance(card, dark: false)
+            let dw = surfaceLuminance(window, dark: true), dc = surfaceLuminance(card, dark: true)
+            if !(lw > 0.70) { surfaceProblems.append("\(style) light window \(lw)") }
+            if !(dw < 0.02) { surfaceProblems.append("\(style) dark window \(dw)") }
+            if !(lc > lw) { surfaceProblems.append("\(style) light card not lighter") }
+            if !(dc > dw) { surfaceProblems.append("\(style) dark card not lighter") }
+            darkWindows.append(dw)
+        }
+        expect(surfaceProblems.isEmpty,
+               "every solid background is readable in both appearances, cards one step lighter; problems: \(surfaceProblems)")
+        expect(SurfaceStyle.allCases.filter(\.isSolid).count
+                   == Set(SurfaceStyle.allCases.compactMap(\.palette).map(\.lightWindow)).count
+               && SurfaceStyle.allCases.filter(\.isSolid).count
+                   == Set(SurfaceStyle.allCases.compactMap(\.palette).map(\.darkWindow)).count,
+               "no two colour choices share a colour")
+
         // M3-l. And the Overview's one-line answer has to carry it too.
         //
         // `M3-k` covers the derivation; it cannot see a caller that has the

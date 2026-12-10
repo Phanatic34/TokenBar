@@ -323,7 +323,7 @@ struct PopoverView: View {
         .onChange(of: model.payload?.meta.generatedAt) { tooltipHost.clear() }
         .animation(.easeOut(duration: 0.16), value: activeViewRaw)
         .animation(.easeOut(duration: 0.16), value: activeTab)
-        .background(PopoverBackdrop().ignoresSafeArea())
+        .appSurface()
         .overlay(alignment: .bottom) { resizeHandle }
         .task { await model.load() }
         // Keyed on the year AND the client slice: a year switch, a tab switch,
@@ -575,9 +575,9 @@ struct PopoverView: View {
                 rangeLimited: model.deviceOverlay.rangeLimited(
                     for: effectiveView, year: model.year, clients: overlayClients),
                 lensHasOverlay: !DeviceOverlayState.kinds(for: effectiveView).isEmpty)
-            if GlassTintSlider.glassAvailable {
-                quickSettingsButton
-            }
+            // Always shown: the background picker in it works on every macOS,
+            // only its glass tint row needs the macOS 27 panel.
+            quickSettingsButton
             refreshButton
         }
         .padding(.horizontal, 16)

@@ -208,7 +208,7 @@ struct SettingsWindowView: View {
         .modifier(PopoverScaleModifier(
             baseWidth: Self.contentSize.width, baseHeight: Self.contentSize.height,
             scale: (PopoverScale(rawValue: popoverScaleRaw) ?? .default).factor))
-        .background(PopoverBackdrop().ignoresSafeArea())
+        .appSurface()
         .task { await model.load() }
         // The attribution page is built from the model report, and `load()` is
         // graph-only since the report came off the critical path. Without this

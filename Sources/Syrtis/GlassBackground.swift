@@ -54,10 +54,16 @@ struct GlassBackground: View {
 struct PopoverBackdrop: View {
     @Environment(\.inGlassPanel) private var inGlassPanel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.surfaceStyle) private var surfaceStyle
 
     var body: some View {
         if inGlassPanel {
             Color.clear // the panel's own surface is the backdrop
+        } else if let window = surfaceStyle.window {
+            // A solid background the user chose (`SurfaceStyle`) wins over
+            // Reduce Transparency's grey: both are opaque, and this one was
+            // picked on purpose.
+            window
         } else if reduceTransparency {
             ReducedTransparencySurface.window
         } else {

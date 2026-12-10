@@ -357,14 +357,21 @@ struct GlassPanelSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject private var glassTint = GlassTint.shared
+    @AppStorage(SurfaceStyle.storageKey) private var surfaceRaw = SurfaceStyle.glass.rawValue
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: GlassPanelStyle.cornerRadius)
+        let surface = SurfaceStyle.stored(surfaceRaw)
         if #available(macOS 26.0, *) {
-            styledText(content.environment(\.inGlassPanel, true))
+            styledText(
+                content
+                    .environment(\.inGlassPanel, true)
+                    .environment(\.surfaceStyle, surface))
                 .clipShape(shape)
                 .background {
-                    if reduceTransparency {
+                    if let window = surface.window {
+                        shape.fill(window)
+                    } else if reduceTransparency {
                         shape.fill(ReducedTransparencySurface.window)
                     } else {
                         Rectangle().fill(.clear)

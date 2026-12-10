@@ -77,6 +77,7 @@ struct SettingsPanel: View {
     @AppStorage(IconColoring.storageKey) private var iconColoringRaw = IconColoring.warningOnly.rawValue
     @AppStorage(TrayAnimator.windowLetterKey) private var showsWindowLetter = true
     @AppStorage(TrayAnimator.quotaSourceKey) private var quotaSource = QuotaResolver.auto
+    @AppStorage(SurfaceStyle.storageKey) private var surfaceStyleRaw = SurfaceStyle.glass.rawValue
     @AppStorage(TrayAnimator.quotaAccountKey) private var quotaAccount = ""
     @AppStorage(ClientTray.hideMainItemKey) private var hideMainItem = false
     @AppStorage(ClientTray.displayStyleKey) private var individualDisplayStyle = ClientTray.DisplayStyle.percentage.rawValue
@@ -781,7 +782,18 @@ struct SettingsPanel: View {
             hint("You can also drag the bottom edge of the popover. Auto uses about 60% of your screen height.")
         }
 
-        if GlassTintSlider.glassAvailable {
+        section("Background") {
+            SurfaceStylePicker()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassCard(cornerRadius: 8)
+            hint("Glass lets the windows behind show through. A colour makes the popover and this window solid; each colour has a light and a dark shade that follow your Mac's appearance.")
+        }
+
+        // Glass tint only changes the glass, so it is hidden while a solid
+        // background is chosen.
+        if GlassTintSlider.glassAvailable, !SurfaceStyle.stored(surfaceStyleRaw).isSolid {
             section("Glass tint") {
                 GlassTintSlider()
                 .padding(.horizontal, 10)

@@ -887,3 +887,8 @@
 "Main account (~/.claude)" = "主账户（~/.claude）";
 "Name" = "名称";
 "Shown instead of the folder name, for example Pro or Team. Leave empty to use the folder name." = "代替文件夹名称显示，例如 Pro 或 Team。留空则显示文件夹名称。";
+"Background" = "背景";
+"Glass" = "玻璃";
+"Gray" = "灰色";
+"Sand" = "沙色";
+"Glass lets the windows behind show through. A colour makes the popover and this window solid; each colour has a light and a dark shade that follow your Mac's appearance." = "选玻璃，后面的窗口会透出来。选一种颜色，菜单栏窗口和这个设置窗口就会变成实心；每种颜色都有浅色和深色两种，跟随 Mac 的浅色或深色外观切换。";

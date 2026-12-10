@@ -42,6 +42,6 @@ struct IconGalleryView: View {
             .padding(20)
         }
         .frame(width: 900, height: 820)
-        .background(PopoverBackdrop().ignoresSafeArea())
+        .appSurface()
     }
 }
