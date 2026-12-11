@@ -14,7 +14,7 @@ struct TrayAnimationCPUTestConfiguration {
         else { return nil }
         let value = String(argument.dropFirst(prefix.count))
         switch value {
-        case "cat", "parrot", TrayAnimator.sandStyle:
+        case "cat", "parrot", "crab", "octopus", TrayAnimator.sandStyle:
             return TrayAnimationCPUTestConfiguration(style: value, animated: true)
         case "static":
             return TrayAnimationCPUTestConfiguration(style: "cat", animated: false)
@@ -118,7 +118,8 @@ final class TrayAnimator {
             ? UserDefaults.standard.object(forKey: Self.lastRemainingKey) as? Double
             : nil
         var sets: [String: [NSImage]] = [:]
-        for (style, dir) in [("cat", "anim-cat2"), ("parrot", "anim-parrot")] {
+        for (style, dir) in [("cat", "anim-cat2"), ("parrot", "anim-parrot"), ("crab", "anim-crab"),
+                             ("octopus", "anim-octopus")] {
             sets["\(style)|dark"] = Self.loadFrames(directory: dir)
             sets["\(style)|light"] = Self.loadFrames(directory: "\(dir)-light")
         }
@@ -532,12 +533,13 @@ final class TrayAnimator {
 
     /// Every style that animates (the others are gauges). One list for the
     /// tray, the Settings controls and the pace onboarding card.
-    nonisolated static let animatedStyles = ["cat", "parrot", sandStyle]
+    nonisolated static let animatedStyles = ["cat", "parrot", "crab", "octopus", sandStyle]
 
     /// Every menu-bar icon choice with its label, for Settings and the setup
     /// card, so the two cannot drift apart.
     nonisolated static var iconStyleOptions: [(value: String, label: String)] {
-        [("cat", "Spinning cat"), ("parrot", "Party parrot"), (sandStyle, "Sand shoal")]
+        [("cat", "Spinning cat"), ("parrot", "Party parrot"), ("crab", "Scuttling crab"),
+         ("octopus", "Pixel octopus"), (sandStyle, "Sand shoal")]
             + QuotaIconStyle.allCases.map { ($0.rawValue, $0.label) }
     }
 

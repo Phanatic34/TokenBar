@@ -18531,6 +18531,44 @@ enum SelfTest {
                    == Set(SurfaceStyle.allCases.compactMap(\.palette).map(\.darkWindow)).count,
                "no two colour choices share a colour")
 
+        // Crab animation (scripts/gen_crab_frames.py): a turntable spin like
+        // the cat's, 8 frames at 45 degrees. Both frame sets ship with the
+        // same frame count, the art is square so it fills the 18x18 box like
+        // the cat, consecutive frames differ so it visibly turns, and the
+        // style is offered wherever the other animations are.
+        let crabDark = TrayAnimator.loadFrames(directory: "anim-crab")
+        let crabLight = TrayAnimator.loadFrames(directory: "anim-crab-light")
+        expect(crabDark.count == 8 && crabLight.count == 8,
+               "crab: both frame sets load with 8 frames (dark \(crabDark.count), light \(crabLight.count))")
+        expect(!crabDark.isEmpty && (crabDark + crabLight).allSatisfy {
+                   abs($0.size.width - 18) < 0.01 && abs($0.size.height - 18) < 0.01 },
+               "crab: square art fills the 18x18 bar box")
+        let crabData = crabDark.map { $0.tiffRepresentation }
+        expect(crabData.count == 8 && zip(crabData, crabData.dropFirst() + crabData.prefix(1)).allSatisfy { $0 != $1 },
+               "crab: every frame differs from the next, including the wrap back to the first")
+        expect(TrayAnimator.animatedStyles.contains("crab")
+                   && TrayAnimator.iconStyleOptions.contains { $0.value == "crab" },
+               "crab: offered in the icon list and animated with the token rate")
+
+        // Octopus animation (scripts/gen_octopus_frames.py): a round body
+        // that spins like the cat and the crab, 8 frames at 45 degrees. Same contract as the crab: both sets load with
+        // the same count, square art fills the 18x18 box, every frame
+        // differs from the next, and the style is offered with the others.
+        let octopusDark = TrayAnimator.loadFrames(directory: "anim-octopus")
+        let octopusLight = TrayAnimator.loadFrames(directory: "anim-octopus-light")
+        expect(octopusDark.count == 8 && octopusLight.count == 8,
+               "octopus: both frame sets load with 8 frames (dark \(octopusDark.count), light \(octopusLight.count))")
+        expect(!octopusDark.isEmpty && (octopusDark + octopusLight).allSatisfy {
+                   abs($0.size.width - 18) < 0.01 && abs($0.size.height - 18) < 0.01 },
+               "octopus: square art fills the 18x18 bar box")
+        let octopusData = octopusDark.map { $0.tiffRepresentation }
+        expect(octopusData.count == 8
+                   && zip(octopusData, octopusData.dropFirst() + octopusData.prefix(1)).allSatisfy { $0 != $1 },
+               "octopus: every frame differs from the next, including the wrap back to the first")
+        expect(TrayAnimator.animatedStyles.contains("octopus")
+                   && TrayAnimator.iconStyleOptions.contains { $0.value == "octopus" },
+               "octopus: offered in the icon list and animated with the token rate")
+
         // M3-l. And the Overview's one-line answer has to carry it too.
         //
         // `M3-k` covers the derivation; it cannot see a caller that has the

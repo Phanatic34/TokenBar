@@ -587,6 +587,8 @@ private enum PreviewFrames {
         let base: String
         switch style {
         case "parrot": base = "anim-parrot"
+        case "crab": base = "anim-crab"
+        case "octopus": base = "anim-octopus"
         case TrayAnimator.sandStyle: base = "anim-sand\(level)"
         default: base = "anim-cat2"
         }
