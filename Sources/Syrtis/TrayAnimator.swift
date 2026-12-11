@@ -538,7 +538,7 @@ final class TrayAnimator {
     /// Every menu-bar icon choice with its label, for Settings and the setup
     /// card, so the two cannot drift apart.
     nonisolated static var iconStyleOptions: [(value: String, label: String)] {
-        [("cat", "Spinning cat"), ("parrot", "Party parrot"), ("crab", "Scuttling crab"),
+        [("cat", "Spinning cat"), ("parrot", "Party parrot"), ("crab", "Spinning crab"),
          ("octopus", "Pixel octopus"), (sandStyle, "Sand shoal")]
             + QuotaIconStyle.allCases.map { ($0.rawValue, $0.label) }
     }
