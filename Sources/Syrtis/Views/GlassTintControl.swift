@@ -62,9 +62,10 @@ struct GlassTintSlider: View {
 }
 
 /// Quick settings, opened from the popover header: settings worth changing
-/// without the Settings window. Glass tint (maintainer, 2026-10-08) and the
-/// background colour. Glass tint shows only where the glass panel exists and
-/// only while the background is glass, since it changes nothing else.
+/// without the Settings window. Glass tint (maintainer, 2026-10-08), the
+/// background colour and its brightness. Glass tint shows only where the
+/// glass panel exists and only while the background is glass; brightness
+/// only while it is a solid colour. Each changes nothing else.
 struct QuickSettingsCard: View {
     @AppStorage(SurfaceStyle.storageKey) private var surfaceStyleRaw = SurfaceStyle.glass.rawValue
 
@@ -74,6 +75,12 @@ struct QuickSettingsCard: View {
                 Text("Background".localized)
                     .font(.caption)
                 SurfaceStylePicker()
+                if SurfaceStyle.stored(surfaceStyleRaw).isSolid {
+                    Text("Brightness".localized)
+                        .font(.caption)
+                        .padding(.top, 4)
+                    SurfaceBrightnessSlider()
+                }
                 if GlassTintSlider.glassAvailable, !SurfaceStyle.stored(surfaceStyleRaw).isSolid {
                     Text("Glass tint".localized)
                         .font(.caption)

@@ -127,9 +127,10 @@ struct GlassCardBackground: ViewModifier {
     @Environment(\.inGlassPanel) private var inGlassPanel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.surfaceStyle) private var surfaceStyle
+    @Environment(\.surfaceBrightness) private var surfaceBrightness
 
     func body(content: Content) -> some View {
-        if let card = surfaceStyle.card {
+        if let card = surfaceStyle.card(brightness: surfaceBrightness) {
             // A chosen solid background: the same opaque card as Reduce
             // Transparency's, in the chosen style's colour.
             content

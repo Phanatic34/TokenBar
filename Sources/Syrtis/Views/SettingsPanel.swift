@@ -781,27 +781,6 @@ struct SettingsPanel: View {
             .glassCard(cornerRadius: 8)
             hint("You can also drag the bottom edge of the popover. Auto uses about 60% of your screen height.")
         }
-
-        section("Background") {
-            SurfaceStylePicker()
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .glassCard(cornerRadius: 8)
-            hint("Glass lets the windows behind show through. A colour makes the popover and this window solid; each colour has a light and a dark shade that follow your Mac's appearance.")
-        }
-
-        // Glass tint only changes the glass, so it is hidden while a solid
-        // background is chosen.
-        if GlassTintSlider.glassAvailable, !SurfaceStyle.stored(surfaceStyleRaw).isSolid {
-            section("Glass tint") {
-                GlassTintSlider()
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .glassCard(cornerRadius: 8)
-                hint("Makes the popover's glass less see-through, so its text stays readable over the windows behind it.")
-            }
-        }
     }
 
     @ViewBuilder
@@ -1028,6 +1007,42 @@ struct SettingsPanel: View {
                                 autostartEnabled = next
                             }
                         }))
+            }
+        }
+
+        // Background and Glass tint sit near the top of General: they change
+        // how the popover and this window look. At the bottom of the long
+        // Dashboard page the user could not find them.
+        section("Background") {
+            SurfaceStylePicker()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassCard(cornerRadius: 8)
+            hint("Glass lets the windows behind show through. A colour makes the popover and this window solid; each colour has a light and a dark shade that follow your Mac's appearance.")
+        }
+
+        // Brightness only changes a solid colour, so it shows only while one
+        // is chosen, the way Glass tint shows only for glass.
+        if SurfaceStyle.stored(surfaceStyleRaw).isSolid {
+            section("Brightness") {
+                SurfaceBrightnessSlider()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .glassCard(cornerRadius: 8)
+                hint("Darkens or lightens the background colour. The middle is the colour as it comes.")
+            }
+        }
+
+        // Glass tint only changes the glass, so it is hidden while a solid
+        // background is chosen.
+        if GlassTintSlider.glassAvailable, !SurfaceStyle.stored(surfaceStyleRaw).isSolid {
+            section("Glass tint") {
+                GlassTintSlider()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .glassCard(cornerRadius: 8)
+                hint("Makes the popover's glass less see-through, so its text stays readable over the windows behind it.")
             }
         }
 

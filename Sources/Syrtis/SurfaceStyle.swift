@@ -60,18 +60,61 @@ enum SurfaceStyle: String, CaseIterable, Sendable {
         }
     }
 
-    /// The window colour, nil for glass.
-    var window: Color? { windowNSColor.map(Color.init(nsColor:)) }
+    /// The window colour at the palette's own brightness, nil for glass.
+    var window: Color? { window(brightness: SurfaceBrightness.neutral) }
 
-    /// The card colour, nil for glass.
-    var card: Color? { cardNSColor.map(Color.init(nsColor:)) }
+    /// The card colour at the palette's own brightness, nil for glass.
+    var card: Color? { card(brightness: SurfaceBrightness.neutral) }
 
-    var windowNSColor: NSColor? {
-        palette.map { Self.dynamic(light: Self.ns($0.lightWindow), dark: Self.ns($0.darkWindow)) }
+    func window(brightness: Double) -> Color? {
+        windowNSColor(brightness: brightness).map(Color.init(nsColor:))
     }
 
-    var cardNSColor: NSColor? {
-        palette.map { Self.dynamic(light: Self.ns($0.lightCard), dark: Self.ns($0.darkCard)) }
+    func card(brightness: Double) -> Color? {
+        cardNSColor(brightness: brightness).map(Color.init(nsColor:))
+    }
+
+    var windowNSColor: NSColor? { windowNSColor(brightness: SurfaceBrightness.neutral) }
+
+    var cardNSColor: NSColor? { cardNSColor(brightness: SurfaceBrightness.neutral) }
+
+    func windowNSColor(brightness: Double) -> NSColor? {
+        palette.map {
+            Self.dynamic(
+                light: Self.adjusted(Self.ns($0.lightWindow), brightness: brightness),
+                dark: Self.adjusted(Self.ns($0.darkWindow), brightness: brightness))
+        }
+    }
+
+    func cardNSColor(brightness: Double) -> NSColor? {
+        palette.map {
+            Self.dynamic(
+                light: Self.adjusted(Self.ns($0.lightCard), brightness: brightness),
+                dark: Self.adjusted(Self.ns($0.darkCard), brightness: brightness))
+        }
+    }
+
+    /// The brightness slider's reach. Below the middle every channel is
+    /// scaled toward black, by up to `darkenMax` at the left end; above it
+    /// every channel moves toward white, by up to `lightenMax` at the right
+    /// end. Both moves keep the card lighter than the window. The ends are
+    /// set so text keeps at least 7:1 contrast: black text on the darkest
+    /// light-mode colour, white text on the lightest dark-mode colour. The
+    /// selftest checks both.
+    static let darkenMax = 0.3
+    static let lightenMax = 0.2
+
+    static func adjusted(_ color: NSColor, brightness: Double) -> NSColor {
+        let offset = (SurfaceBrightness.clamp(brightness) - SurfaceBrightness.neutral) * 2
+        guard offset != 0, let c = color.usingColorSpace(.sRGB) else { return color }
+        func channel(_ v: CGFloat) -> CGFloat {
+            offset < 0
+                ? v * CGFloat(1 + offset * darkenMax)
+                : v + (1 - v) * CGFloat(offset * lightenMax)
+        }
+        return NSColor(
+            srgbRed: channel(c.redComponent), green: channel(c.greenComponent),
+            blue: channel(c.blueComponent), alpha: c.alphaComponent)
     }
 
     static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
@@ -96,12 +139,64 @@ private struct SurfaceStyleKey: EnvironmentKey {
     static let defaultValue = SurfaceStyle.glass
 }
 
+private struct SurfaceBrightnessKey: EnvironmentKey {
+    static let defaultValue = SurfaceBrightness.neutral
+}
+
 extension EnvironmentValues {
     /// The chosen surface, set once at each window's root by `AppSurface` (or
     /// `GlassPanelSurface` under the macOS 27 panel) and read by the cards.
     var surfaceStyle: SurfaceStyle {
         get { self[SurfaceStyleKey.self] }
         set { self[SurfaceStyleKey.self] = newValue }
+    }
+
+    /// The brightness slider's value, handed down beside `surfaceStyle`.
+    var surfaceBrightness: Double {
+        get { self[SurfaceBrightnessKey.self] }
+        set { self[SurfaceBrightnessKey.self] = newValue }
+    }
+}
+
+/// The solid background's brightness, 0...1, with the palette's own colour
+/// in the middle. Like `GlassTint`, the slider moves this in-memory value and
+/// the default is written once, `saveDelay` after the last change: a write
+/// per slider step wakes every `didChangeNotification` observer on the main
+/// thread (#498).
+@MainActor
+final class SurfaceBrightness: ObservableObject {
+    static let shared = SurfaceBrightness()
+    nonisolated static let storageKey = "tokenbar.surface.brightness"
+    nonisolated static let neutral = 0.5
+    static let saveDelay: TimeInterval = 0.5
+
+    @Published var value: Double {
+        didSet { scheduleSave() }
+    }
+    private var pendingSave: DispatchWorkItem?
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        value = Self.stored(defaults)
+    }
+
+    /// The stored value, clamped; missing or not a number is the middle.
+    nonisolated static func stored(_ defaults: UserDefaults) -> Double {
+        clamp(defaults.object(forKey: storageKey) as? Double ?? neutral)
+    }
+
+    nonisolated static func clamp(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, 0), 1) : neutral
+    }
+
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        let raw = value
+        let defaults = self.defaults
+        let save = DispatchWorkItem { defaults.set(raw, forKey: Self.storageKey) }
+        pendingSave = save
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.saveDelay, execute: save)
     }
 }
 
@@ -110,12 +205,45 @@ extension EnvironmentValues {
 /// one stored value is observed per window rather than once per card.
 struct AppSurface: ViewModifier {
     @AppStorage(SurfaceStyle.storageKey) private var raw = SurfaceStyle.glass.rawValue
+    @ObservedObject private var brightness = SurfaceBrightness.shared
 
     func body(content: Content) -> some View {
         let style = SurfaceStyle.stored(raw)
         content
             .environment(\.surfaceStyle, style)
-            .background(PopoverBackdrop().environment(\.surfaceStyle, style).ignoresSafeArea())
+            .environment(\.surfaceBrightness, brightness.value)
+            .background(
+                PopoverBackdrop()
+                    .environment(\.surfaceStyle, style)
+                    .environment(\.surfaceBrightness, brightness.value)
+                    .ignoresSafeArea())
+    }
+}
+
+/// The brightness slider for a solid background, drawn like the system's
+/// display brightness control: a small sun on the dim end, a large one on
+/// the bright end. "Reset" appears once it leaves the middle, because the
+/// middle is hard to hit again by dragging.
+struct SurfaceBrightnessSlider: View {
+    @ObservedObject private var brightness = SurfaceBrightness.shared
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "sun.min")
+                .foregroundStyle(.secondaryAdaptive)
+            Slider(value: $brightness.value, in: 0...1)
+                .controlSize(.small)
+                .accessibilityLabel("Brightness".localized)
+            Image(systemName: "sun.max")
+                .foregroundStyle(.secondaryAdaptive)
+            if abs(brightness.value - SurfaceBrightness.neutral) > 0.005 {
+                Button("Reset".localized) { brightness.value = SurfaceBrightness.neutral }
+                    .controlSize(.mini)
+                    .buttonStyle(.plain)
+                    .font(.caption2)
+                    .foregroundStyle(.tint)
+            }
+        }
     }
 }
 

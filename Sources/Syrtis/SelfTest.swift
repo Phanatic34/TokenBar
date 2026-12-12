@@ -18531,6 +18531,103 @@ enum SelfTest {
                    == Set(SurfaceStyle.allCases.compactMap(\.palette).map(\.darkWindow)).count,
                "no two colour choices share a colour")
 
+        // The solid colour actually paints: render the popover backdrop and a
+        // card offscreen with a solid style and read the pixel in the middle.
+        // The checks above only prove the palette; this proves the views use
+        // it. Light appearance, so the expected colours are the light halves.
+        func renderedCentre(_ view: some View) -> NSColor? {
+            var centre: NSColor?
+            NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+                let renderer = ImageRenderer(content: view.environment(\.colorScheme, .light))
+                renderer.scale = 1
+                if let image = renderer.cgImage {
+                    centre = NSBitmapImageRep(cgImage: image)
+                        .colorAt(x: image.width / 2, y: image.height / 2)?
+                        .usingColorSpace(.sRGB)
+                }
+            }
+            return centre
+        }
+        // The expected colour goes through the same renderer, so the
+        // renderer's colour-space handling cancels out. Compared against the
+        // hex value directly, the backdrop read about 2% lighter than its
+        // palette value while being exactly the colour it should be.
+        func matches(_ color: NSColor?, hex: String) -> Bool {
+            let expected = renderedCentre(Rectangle().fill(Color(hex: hex)).frame(width: 40, height: 40))
+            guard let color, let expected else { return false }
+            return abs(color.redComponent - expected.redComponent) < 0.01
+                && abs(color.greenComponent - expected.greenComponent) < 0.01
+                && abs(color.blueComponent - expected.blueComponent) < 0.01
+                && color.alphaComponent > 0.98
+        }
+        if let sand = SurfaceStyle.sand.palette {
+            let backdrop = renderedCentre(
+                PopoverBackdrop().environment(\.surfaceStyle, .sand).frame(width: 40, height: 40))
+            expect(matches(backdrop, hex: sand.lightWindow),
+                   "a solid background paints the popover backdrop opaque in its colour (got \(String(describing: backdrop)))")
+            let card = renderedCentre(
+                Color.clear.frame(width: 40, height: 40).glassCard().environment(\.surfaceStyle, .sand))
+            expect(matches(card, hex: sand.lightCard),
+                   "a solid background paints cards opaque in its card colour (got \(String(describing: card)))")
+        }
+
+        // Background brightness slider. A missing or broken stored value is
+        // the middle; the middle leaves every colour exactly as the palette
+        // has it; both ends move the window and card the right way and keep
+        // the card the lighter of the two; and text keeps at least 7:1
+        // contrast at both ends (black on light mode, white on dark mode).
+        let brightnessSuite = "tokenbar.selftest.surfaceBrightness"
+        if let bd = UserDefaults(suiteName: brightnessSuite) {
+            bd.removePersistentDomain(forName: brightnessSuite)
+            let missing = SurfaceBrightness.stored(bd)
+            bd.set(2.0, forKey: SurfaceBrightness.storageKey)
+            let high = SurfaceBrightness.stored(bd)
+            bd.set(-1.0, forKey: SurfaceBrightness.storageKey)
+            let low = SurfaceBrightness.stored(bd)
+            bd.set(Double.nan, forKey: SurfaceBrightness.storageKey)
+            let broken = SurfaceBrightness.stored(bd)
+            bd.removePersistentDomain(forName: brightnessSuite)
+            expect(missing == 0.5 && high == 1 && low == 0 && broken == 0.5,
+                   "brightness: missing is the middle, out-of-range values clamp, NaN is the middle (\(missing) \(high) \(low) \(broken))")
+        } else {
+            expect(false, "brightness: isolated defaults suite is available")
+        }
+        var brightnessProblems: [String] = []
+        func contrast(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
+        for style in SurfaceStyle.allCases where style.isSolid {
+            for dark in [false, true] {
+                let side = dark ? "dark" : "light"
+                guard let base = style.windowNSColor, let baseCard = style.cardNSColor,
+                      let mid = style.windowNSColor(brightness: 0.5), let midCard = style.cardNSColor(brightness: 0.5),
+                      let dim = style.windowNSColor(brightness: 0), let bright = style.windowNSColor(brightness: 1),
+                      let dimCard = style.cardNSColor(brightness: 0), let brightCard = style.cardNSColor(brightness: 1)
+                else { brightnessProblems.append("\(style) has no colour"); continue }
+                let w0 = surfaceLuminance(dim, dark: dark), wm = surfaceLuminance(mid, dark: dark)
+                let w1 = surfaceLuminance(bright, dark: dark)
+                let c0 = surfaceLuminance(dimCard, dark: dark), c1 = surfaceLuminance(brightCard, dark: dark)
+                if wm != surfaceLuminance(base, dark: dark) || surfaceLuminance(midCard, dark: dark) != surfaceLuminance(baseCard, dark: dark) {
+                    brightnessProblems.append("\(style) \(side): the middle changes the colour")
+                }
+                if !(w0 < wm && wm < w1) { brightnessProblems.append("\(style) \(side): not darker/lighter at the ends") }
+                if !(c0 > w0 && c1 > w1) { brightnessProblems.append("\(style) \(side): card not lighter at an end") }
+                let text = dark ? 1.0 : 0.0
+                for (name, bg) in [("dim window", w0), ("bright window", w1), ("dim card", c0), ("bright card", c1)]
+                where contrast(text, bg) < 7 {
+                    brightnessProblems.append("\(style) \(side) \(name) contrast \(contrast(text, bg))")
+                }
+            }
+        }
+        expect(brightnessProblems.isEmpty,
+               "brightness: the middle is the palette, the ends move the right way, cards stay lighter, text keeps 7:1; problems: \(brightnessProblems)")
+        let dimBackdrop = renderedCentre(
+            PopoverBackdrop().environment(\.surfaceStyle, .sand).environment(\.surfaceBrightness, 0)
+                .frame(width: 40, height: 40))
+        let midBackdrop = renderedCentre(
+            PopoverBackdrop().environment(\.surfaceStyle, .sand).frame(width: 40, height: 40))
+        expect((dimBackdrop?.redComponent ?? 1) < (midBackdrop?.redComponent ?? 0) - 0.05
+                   && (dimBackdrop?.alphaComponent ?? 0) > 0.98,
+               "brightness: the popover backdrop renders darker with the slider at the dim end, and stays opaque")
+
         // Crab animation (scripts/gen_crab_frames.py): a turntable spin like
         // the cat's, 8 frames at 45 degrees. Both frame sets ship with the
         // same frame count, the art is square so it fills the 18x18 box like
