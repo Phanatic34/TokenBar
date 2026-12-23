@@ -330,20 +330,51 @@ struct LoadingLine: View {
 
 /// The three-cell totals row (Total / Tokens / Best day), ported from
 /// TokenUsageCard.tsx in its bare form.
+///
+/// With `asOf` (the lookback slider's day) it shows the running totals at the
+/// end of that day instead: Total and Tokens as of then, the token count in
+/// full so a day's change is visible, and that day's own spending in place
+/// of Best day. With `lookup` (a typed total) Total is that amount and Tokens
+/// the count when it was reached, marked "≈" when it falls inside the day.
 struct TokenUsageRow: View {
     let stats: UsageStats
+    var asOf: CumulativePoint?
+    var lookup: CumulativeLookup?
 
     var body: some View {
         HStack(spacing: 8) {
-            cell(
-                Format.usd(stats.totalCost), "Total",
-                "\(Format.mmdd(stats.dateRange.start)) → \(Format.mmdd(stats.dateRange.end))")
-            cell(
-                Format.compactTokens(stats.totalTokens), "Tokens",
-                "%lld active days".localized(stats.activeDays))
-            cell(
-                stats.bestDay.map { Format.usd($0.cost) } ?? "$0.00", "Best day",
-                stats.bestDay.map { Format.monthDay($0.date) } ?? "—")
+            if let lookup {
+                let mark = lookup.isDayEnd ? "" : "≈ "
+                cell(
+                    Format.usd(lookup.target), "Total",
+                    "\(Format.mmdd(stats.dateRange.start)) → \(Format.mmdd(lookup.point.date))")
+                cell(
+                    mark + Format.compactTokens(lookup.estimatedTokens), "Tokens",
+                    mark + Format.exactTokens(lookup.estimatedTokens))
+                cell(
+                    Format.usd(lookup.point.dayCost), "That day",
+                    Format.monthDay(lookup.point.date))
+            } else if let asOf {
+                cell(
+                    Format.usd(asOf.cost), "Total",
+                    "\(Format.mmdd(stats.dateRange.start)) → \(Format.mmdd(asOf.date))")
+                cell(
+                    Format.compactTokens(asOf.tokens), "Tokens",
+                    Format.exactTokens(asOf.tokens))
+                cell(
+                    Format.usd(asOf.dayCost), "That day",
+                    Format.monthDay(asOf.date))
+            } else {
+                cell(
+                    Format.usd(stats.totalCost), "Total",
+                    "\(Format.mmdd(stats.dateRange.start)) → \(Format.mmdd(stats.dateRange.end))")
+                cell(
+                    Format.compactTokens(stats.totalTokens), "Tokens",
+                    "%lld active days".localized(stats.activeDays))
+                cell(
+                    stats.bestDay.map { Format.usd($0.cost) } ?? "$0.00", "Best day",
+                    stats.bestDay.map { Format.monthDay($0.date) } ?? "—")
+            }
         }
     }
 

@@ -79,6 +79,14 @@ struct UsageChartCard: View {
     /// this round's audit went looking for).
     @AppStorage("tokenbar.chart.view") private var chartViewRaw = ChartView.bars.rawValue
     @State private var hoverIndex: Int?
+    /// The lookback controls (`CumulativeLookbackControls`) under the totals:
+    /// the slider's day, an index into `stats.cumulativeByDay` (nil for the
+    /// last day, so it opens on today and follows new days while it sits
+    /// there), and the typed total, which overrides the slider while it
+    /// names a total that was reached.
+    @State private var showLookback = false
+    @State private var lookbackPosition: Int?
+    @State private var lookbackText = ""
     @State private var hoverPoint: CGPoint = .zero
     @State private var tooltipSize: CGSize = .zero
     @Environment(\.popoverScrollViewport) private var popoverScrollViewport
@@ -119,7 +127,28 @@ struct UsageChartCard: View {
             trailing: { toggles }
         ) {
             togglesRow
-            TokenUsageRow(stats: stats)
+            if showLookback, !stats.cumulativeByDay.isEmpty {
+                let points = stats.cumulativeByDay
+                let last = points.count - 1
+                let lookup = CumulativeLookup.parseDollars(lookbackText)
+                    .flatMap { CumulativeLookup.find($0, in: points) }
+                let index = lookup?.index ?? min(max(lookbackPosition ?? last, 0), last)
+                TokenUsageRow(stats: stats, asOf: points[index], lookup: lookup)
+                CumulativeLookbackControls(
+                    points: points, index: index, text: $lookbackText, lookup: lookup,
+                    onDrag: { day in
+                        lookbackText = ""
+                        lookbackPosition = day >= last ? nil : day
+                    })
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    // A typed total moves the slider for good, so clearing
+                    // the box afterwards leaves it on that day.
+                    .onChange(of: lookup?.index) { _, day in
+                        if let day { lookbackPosition = day >= last ? nil : day }
+                    }
+            } else {
+                TokenUsageRow(stats: stats)
+            }
             if is3D {
                 // Year grid over the same client slice; sized to match the 2D
                 // legend + chart + axis block so the card doesn't jump.
@@ -152,11 +181,34 @@ struct UsageChartCard: View {
     /// the card top mostly whitespace, and all three don't fit beside the
     /// title without wrapping.
     private var toggles: some View {
-        picker(selection: $chartViewRaw, options: [
-            (ChartView.bars.rawValue, "Bars"),
-            (ChartView.heatmap.rawValue, "Heatmap"),
-            (ChartView.threeD.rawValue, "3D"),
-        ])
+        HStack(spacing: 6) {
+            lookbackButton
+            picker(selection: $chartViewRaw, options: [
+                (ChartView.bars.rawValue, "Bars"),
+                (ChartView.heatmap.rawValue, "Heatmap"),
+                (ChartView.threeD.rawValue, "3D"),
+            ])
+        }
+    }
+
+    /// Opens the lookback row. In the header rather than the toggles row,
+    /// because that row is hidden in 3D and the lookback applies to every view.
+    private var lookbackButton: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.15)) {
+                showLookback.toggle()
+                lookbackPosition = nil
+                lookbackText = ""
+            }
+        } label: {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(showLookback ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondaryAdaptive))
+                .frame(width: 16, height: 16)
+        }
+        .buttonStyle(.plain)
+        .help("Look back: see the running totals on a past day or at a past total".localized)
+        .accessibilityLabel("Look back".localized)
     }
 
     @ViewBuilder private var togglesRow: some View {

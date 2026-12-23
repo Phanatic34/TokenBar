@@ -896,3 +896,15 @@
 "Pixel octopus" = "像素章鱼";
 "Brightness" = "亮度";
 "Darkens or lightens the background colour. The middle is the colour as it comes." = "让背景颜色变暗或变亮。滑块在正中间时是颜色原本的样子。";
+"Look back" = "回看";
+"That day" = "当天";
+"Look back: see the running totals on a past day or at a past total" = "回看：查看过去某天或某个累计金额时的累计数字";
+"Go to total" = "跳到累计金额";
+"Drag through the days, or type a total to jump to the day it was reached." = "拖动滑块逐日回看，或输入累计金额，直接跳到达到那个金额的那天。";
+"Exact: the running total at the end of %@." = "精确值：%@ 结束时的累计数字。";
+"Reached during %@. The token count is an estimate that assumes that day's tokens came in at the same pace as its cost." = "在 %@ 当天达到。token 数是估计值：假设那天的 token 和金额以相同速度累计。";
+"End of the day before: %@ · %@ tokens" = "前一天结束时：%@ · %@ tokens";
+"End of %@: %@ · %@ tokens" = "%@ 结束时：%@ · %@ tokens";
+"Type an amount of $0 or more." = "请输入 $0 以上的金额。";
+"Not reached yet: the total so far is %@." = "还没到这个金额：目前累计是 %@。";
+"Type a dollar amount, for example 11451.40." = "请输入美元金额，例如 11451.40。";

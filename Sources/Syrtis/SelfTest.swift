@@ -7450,6 +7450,64 @@ enum SelfTest {
         expect(satSmall.totalTokens == 150 && satSmall.perDayMap["2026-07-01"]?.tokens == 150,
             "UsageStats is exact for normal stripes")
 
+        // Lookback slider: three active days of $10/1000, $0/500 (a free-model
+        // day) and $20/4000 tokens, listed out of date order, in a range that
+        // runs one inactive day past them. `cumulativeByDay` gives one point
+        // per calendar day in date order, the inactive day included, with
+        // running totals that end at the card's Total and Tokens.
+        func lookbackDay(_ date: String, cost: Double, tokens: Int64) -> String {
+            """
+            {"date":"\(date)","totals":{"tokens":\(tokens),"cost":\(cost),"messages":1},"intensity":1,
+             "tokenBreakdown":{"input":\(tokens),"output":0,"cacheRead":0,"cacheWrite":0,"reasoning":0},
+             "clients":[{"client":"c","modelId":"m","providerId":"p","cost":\(cost),"messages":1,
+               "tokens":{"input":\(tokens),"output":0,"cacheRead":0,"cacheWrite":0,"reasoning":0}}]}
+            """
+        }
+        let lookbackJSON = """
+        {"meta":{"generatedAt":"now","version":"1","dateRange":{"start":"2026-07-01","end":"2026-07-04"}},
+         "summary":{"totalTokens":5500,"totalCost":30,"totalDays":4,"activeDays":3,"averagePerDay":10,
+                    "maxCostInSingleDay":20,"clients":["c"],"models":[]},
+         "years":[],
+         "contributions":[\(lookbackDay("2026-07-03", cost: 20, tokens: 4000)),
+                          \(lookbackDay("2026-07-01", cost: 10, tokens: 1000)),
+                          \(lookbackDay("2026-07-02", cost: 0, tokens: 500))]}
+        """
+        if let lookbackPayload = try? JSONDecoder().decode(UsagePayload.self, from: Data(lookbackJSON.utf8)) {
+            let lb = UsageStats(payload: lookbackPayload, selectedClients: ["c"])
+            let points = lb.cumulativeByDay
+            expect(points.map(\.date) == ["2026-07-01", "2026-07-02", "2026-07-03", "2026-07-04"],
+                   "lookback: one point per calendar day in date order, the inactive last day included (got \(points.map(\.date)))")
+            expect(points.map(\.cost) == [10, 10, 30, 30] && points.map(\.tokens) == [1000, 1500, 5500, 5500],
+                   "lookback: running totals carry the free day's tokens and hold through the inactive day (got \(points.map(\.cost)) \(points.map(\.tokens)))")
+            expect(points.map(\.dayCost) == [10, 0, 20, 0] && points.map(\.dayTokens) == [1000, 500, 4000, 0],
+                   "lookback: each point also carries that day's own spending and tokens")
+            expect(points.last?.cost == lb.totalCost && points.last?.tokens == lb.totalTokens,
+                   "lookback: the last point is the card's Total and Tokens, so the slider's right end changes nothing")
+            // A typed total finds the first day whose running cost reaches it,
+            // estimating inside that day at its own token-per-dollar rate.
+            let mid = CumulativeLookup.find(5, in: points)
+            expect(mid?.index == 0 && mid?.estimatedTokens == 500 && mid?.isDayEnd == false,
+                   "lookback: halfway through the first day's cost is about half its tokens (got \(String(describing: mid)))")
+            let firstEnd = CumulativeLookup.find(10, in: points)
+            expect(firstEnd?.index == 0 && firstEnd?.estimatedTokens == 1000 && firstEnd?.isDayEnd == true,
+                   "lookback: a day-end total lands on the first day that reaches it, exactly")
+            let late = CumulativeLookup.find(25, in: points)
+            expect(late?.index == 2 && late?.costBefore == 10 && late?.tokensBefore == 1500
+                       && late?.estimatedTokens == 4500,
+                   "lookback: a total inside the third day counts the free day's tokens before it (got \(String(describing: late)))")
+            expect(CumulativeLookup.find(30.004, in: points)?.index == 2,
+                   "lookback: the total typed as shown, rounded to cents, lands on the day it was reached, not the idle day after")
+            expect(CumulativeLookup.find(30.02, in: points) == nil && CumulativeLookup.find(-1, in: points) == nil
+                       && CumulativeLookup.find(.nan, in: points) == nil && CumulativeLookup.find(1, in: []) == nil,
+                   "lookback: a total above the one so far, a negative one, NaN or no days finds nothing")
+            expect(CumulativeLookup.parseDollars("$11,451.40") == 11451.4
+                       && CumulativeLookup.parseDollars(" 11451.4 ") == 11451.4
+                       && CumulativeLookup.parseDollars("abc") == nil && CumulativeLookup.parseDollars("") == nil,
+                   "lookback: typed amounts accept a dollar sign, commas and spaces, and reject text")
+        } else {
+            expect(false, "lookback: test payload decodes")
+        }
+
         // Monthly lens (plan 2026-07-15): month-level date formatter.
         expect(Format.monthYear("2026-07") == "Jul 2026", "monthYear formats YYYY-MM")
         expect(Format.monthYear("2025-12") == "Dec 2025", "monthYear formats December")

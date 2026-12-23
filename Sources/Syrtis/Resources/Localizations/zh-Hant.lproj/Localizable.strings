@@ -903,3 +903,15 @@
 "Pixel octopus" = "像素章魚";
 "Brightness" = "亮度";
 "Darkens or lightens the background colour. The middle is the colour as it comes." = "讓背景顏色變暗或變亮。滑桿在正中間時是顏色原本的樣子。";
+"Look back" = "回看";
+"That day" = "當天";
+"Look back: see the running totals on a past day or at a past total" = "回看：查看過去某天或某個累積金額時的累積數字";
+"Go to total" = "跳到累積金額";
+"Drag through the days, or type a total to jump to the day it was reached." = "拖動滑桿逐日回看，或輸入累積金額，直接跳到達到那個金額的那天。";
+"Exact: the running total at the end of %@." = "精確值：%@ 結束時的累積數字。";
+"Reached during %@. The token count is an estimate that assumes that day's tokens came in at the same pace as its cost." = "在 %@ 當天達到。token 數是估計值：假設那天的 token 和金額以相同速度累積。";
+"End of the day before: %@ · %@ tokens" = "前一天結束時：%@ · %@ tokens";
+"End of %@: %@ · %@ tokens" = "%@ 結束時：%@ · %@ tokens";
+"Type an amount of $0 or more." = "請輸入 $0 以上的金額。";
+"Not reached yet: the total so far is %@." = "還沒到這個金額：目前累積是 %@。";
+"Type a dollar amount, for example 11451.40." = "請輸入美元金額，例如 11451.40。";
