@@ -352,7 +352,7 @@ struct TokenUsageRow: View {
                     mark + Format.compactTokens(lookup.estimatedTokens), "Tokens",
                     mark + Format.exactTokens(lookup.estimatedTokens))
                 cell(
-                    Format.usd(lookup.point.dayCost), "That day",
+                    Format.usd(lookup.point.dayCost), "Spent that day",
                     Format.monthDay(lookup.point.date))
             } else if let asOf {
                 cell(
@@ -362,7 +362,7 @@ struct TokenUsageRow: View {
                     Format.compactTokens(asOf.tokens), "Tokens",
                     Format.exactTokens(asOf.tokens))
                 cell(
-                    Format.usd(asOf.dayCost), "That day",
+                    Format.usd(asOf.dayCost), "Spent that day",
                     Format.monthDay(asOf.date))
             } else {
                 cell(

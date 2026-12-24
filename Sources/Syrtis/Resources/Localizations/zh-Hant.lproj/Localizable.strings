@@ -904,7 +904,7 @@
 "Brightness" = "亮度";
 "Darkens or lightens the background colour. The middle is the colour as it comes." = "讓背景顏色變暗或變亮。滑桿在正中間時是顏色原本的樣子。";
 "Look back" = "回看";
-"That day" = "當天";
+"Spent that day" = "當天花費";
 "Look back: see the running totals on a past day or at a past total" = "回看：查看過去某天或某個累積金額時的累積數字";
 "Go to total" = "跳到累積金額";
 "Drag through the days, or type a total to jump to the day it was reached." = "拖動滑桿逐日回看，或輸入累積金額，直接跳到達到那個金額的那天。";

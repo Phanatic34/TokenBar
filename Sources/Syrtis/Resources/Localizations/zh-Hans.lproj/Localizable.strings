@@ -897,7 +897,7 @@
 "Brightness" = "亮度";
 "Darkens or lightens the background colour. The middle is the colour as it comes." = "让背景颜色变暗或变亮。滑块在正中间时是颜色原本的样子。";
 "Look back" = "回看";
-"That day" = "当天";
+"Spent that day" = "当天花费";
 "Look back: see the running totals on a past day or at a past total" = "回看：查看过去某天或某个累计金额时的累计数字";
 "Go to total" = "跳到累计金额";
 "Drag through the days, or type a total to jump to the day it was reached." = "拖动滑块逐日回看，或输入累计金额，直接跳到达到那个金额的那天。";

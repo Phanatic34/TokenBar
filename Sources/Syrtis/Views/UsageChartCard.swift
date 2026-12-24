@@ -87,6 +87,34 @@ struct UsageChartCard: View {
     @State private var showLookback = false
     @State private var lookbackPosition: Int?
     @State private var lookbackText = ""
+    /// Whether a day has been picked since the lookback opened (a drag, or a
+    /// typed total that was reached). Until then the totals row keeps its
+    /// usual cells and the chart its usual window: opening the lookback alone
+    /// changes nothing on screen but the controls.
+    @State private var lookbackPicked = false
+
+    /// The lookback's current day, when one has been picked: what the totals
+    /// row shows and what the bar chart scrolls to and marks.
+    private struct LookbackState {
+        let points: [CumulativePoint]
+        let index: Int
+        let lookup: CumulativeLookup?
+        let picked: Bool
+        var pickedDate: String? { picked ? points[index].date : nil }
+    }
+
+    private var lookbackState: LookbackState? {
+        guard showLookback else { return nil }
+        let points = stats.cumulativeByDay
+        guard !points.isEmpty else { return nil }
+        let last = points.count - 1
+        let lookup = CumulativeLookup.parseDollars(lookbackText)
+            .flatMap { CumulativeLookup.find($0, in: points) }
+        let index = lookup?.index ?? min(max(lookbackPosition ?? last, 0), last)
+        return LookbackState(
+            points: points, index: index, lookup: lookup,
+            picked: lookbackPicked || lookup != nil)
+    }
     @State private var hoverPoint: CGPoint = .zero
     @State private var tooltipSize: CGSize = .zero
     @Environment(\.popoverScrollViewport) private var popoverScrollViewport
@@ -119,6 +147,7 @@ struct UsageChartCard: View {
     var body: some View {
         let bars = self.bars
         let legend = DayBars.legend(bars: bars, metric: metric)
+        let lookback = lookbackState
         DashCard(
             "Token Usage",
             subtitle: (is3D || isHeatmap)
@@ -127,24 +156,30 @@ struct UsageChartCard: View {
             trailing: { toggles }
         ) {
             togglesRow
-            if showLookback, !stats.cumulativeByDay.isEmpty {
-                let points = stats.cumulativeByDay
-                let last = points.count - 1
-                let lookup = CumulativeLookup.parseDollars(lookbackText)
-                    .flatMap { CumulativeLookup.find($0, in: points) }
-                let index = lookup?.index ?? min(max(lookbackPosition ?? last, 0), last)
-                TokenUsageRow(stats: stats, asOf: points[index], lookup: lookup)
+            if let lookback {
+                let last = lookback.points.count - 1
+                if lookback.picked {
+                    TokenUsageRow(
+                        stats: stats, asOf: lookback.points[lookback.index], lookup: lookback.lookup)
+                } else {
+                    TokenUsageRow(stats: stats)
+                }
                 CumulativeLookbackControls(
-                    points: points, index: index, text: $lookbackText, lookup: lookup,
+                    points: lookback.points, index: lookback.index, text: $lookbackText,
+                    lookup: lookback.lookup,
                     onDrag: { day in
                         lookbackText = ""
                         lookbackPosition = day >= last ? nil : day
+                        lookbackPicked = true
                     })
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     // A typed total moves the slider for good, so clearing
                     // the box afterwards leaves it on that day.
-                    .onChange(of: lookup?.index) { _, day in
-                        if let day { lookbackPosition = day >= last ? nil : day }
+                    .onChange(of: lookback.lookup?.index) { _, day in
+                        if let day {
+                            lookbackPosition = day >= last ? nil : day
+                            lookbackPicked = true
+                        }
                     }
             } else {
                 TokenUsageRow(stats: stats)
@@ -167,7 +202,8 @@ struct UsageChartCard: View {
             } else {
                 legendView(legend)
                 ScrollingBarChart(
-                    bars: bars, metric: metric, regrowKey: "\(metricRaw)|\(stackByRaw)")
+                    bars: bars, metric: metric, regrowKey: "\(metricRaw)|\(stackByRaw)",
+                    selectedDate: lookback?.pickedDate)
             }
         }
         .panelSwitchAnimation("\(chartViewRaw)|\(stackByRaw)|\(metricRaw)")
@@ -199,6 +235,7 @@ struct UsageChartCard: View {
                 showLookback.toggle()
                 lookbackPosition = nil
                 lookbackText = ""
+                lookbackPicked = false
             }
         } label: {
             Image(systemName: "clock.arrow.circlepath")
@@ -274,6 +311,10 @@ struct ScrollingBarChart: View {
     /// Changes when the bars are re-derived (metric or stacking), which is what
     /// the glass panel's regrow animation keys on.
     let regrowKey: String
+    /// The lookback's picked day. The chart scrolls so this bar ends the
+    /// visible window, outlines it, and dims the days after it; nil leaves
+    /// the chart as it is (and returns it to the latest day when a pick ends).
+    var selectedDate: String?
 
     @Environment(TooltipHost.self) private var tooltipHost
     /// Date of the bar the cursor is on, so continuous-hover events rebuild
@@ -307,6 +348,8 @@ struct ScrollingBarChart: View {
     private static let scrollSpace = "usageChartScroll"
     /// Marks the latest day's trailing edge: the target of the re-pin.
     private static let latestDayAnchor = "usageChartLatestDay"
+    /// Marks the selected day's trailing edge: the lookback's scroll target.
+    private static let selectedDayAnchor = "usageChartSelectedDay"
 
     var body: some View {
         // A window of bars fills the viewport; the full series scrolls behind
@@ -330,6 +373,18 @@ struct ScrollingBarChart: View {
                             .frame(width: contentWidth, height: Self.chartHeight)
                             .overlay(alignment: .trailing) {
                                 Color.clear.frame(width: 1, height: 1).id(Self.latestDayAnchor)
+                            }
+                            // A laid-out 1pt view at the selected bar's
+                            // trailing edge, so scrollTo can bring it to the
+                            // viewport's trailing edge (the Canvas bars have
+                            // no views of their own to scroll to).
+                            .overlay(alignment: .leading) {
+                                if let index = selectedIndex {
+                                    HStack(spacing: 0) {
+                                        Color.clear.frame(width: max(CGFloat(index + 1) * slot - Self.gap - 1, 0))
+                                        Color.clear.frame(width: 1, height: 1).id(Self.selectedDayAnchor)
+                                    }
+                                }
                             }
                             .panelChartRegrow(regrowKey)
                             // A mouse wheel only reports vertical deltas; this turns
@@ -399,8 +454,28 @@ struct ScrollingBarChart: View {
                     // width or the number of days — put the latest day back in view,
                     // unless the user has scrolled away from it.
                     .onChange(of: LayoutKey(slot: slot, count: bars.count)) {
+                        if selectedIndex != nil {
+                            proxy.scrollTo(Self.selectedDayAnchor, anchor: .trailing)
+                            return
+                        }
                         guard followsLatest else { return }
                         proxy.scrollTo(Self.latestDayAnchor, anchor: .trailing)
+                    }
+                    // The lookback moves the window with its pick: the picked
+                    // day ends the window, so the chart shows the 30 days up
+                    // to it. Ending the pick returns to the latest day. The
+                    // anchor is laid out in the same update, so the scroll
+                    // waits one turn of the run loop for it.
+                    .onChange(of: selectedIndex) { _, index in
+                        DispatchQueue.main.async {
+                            if index != nil {
+                                proxy.scrollTo(Self.selectedDayAnchor, anchor: .trailing)
+                                if followsLatest { followsLatest = false }
+                            } else {
+                                proxy.scrollTo(Self.latestDayAnchor, anchor: .trailing)
+                                if !followsLatest { followsLatest = true }
+                            }
+                        }
                     }
                     trackingScrollGeometry(scroll)
                 }
@@ -425,6 +500,15 @@ struct ScrollingBarChart: View {
     /// clamped so the window never runs past the series end. Before any scroll
     /// callback lands (slot still 0) assume the trailing window — that's where
     /// defaultScrollAnchor(.trailing) opens the chart.
+    /// Index of `selectedDate` in `bars`, or of the last bar before it. The
+    /// bars end on the last day with tokens or cost, while the lookback runs
+    /// to the end of `stats.dateRange`, which can be a later idle day; such a
+    /// day maps to the last bar. ISO dates compare correctly as strings.
+    private var selectedIndex: Int? {
+        guard let selectedDate else { return nil }
+        return bars.lastIndex { $0.date <= selectedDate }
+    }
+
     private func leadingIndex() -> Int {
         guard bars.count > DayBars.window else { return 0 }
         guard chartSlot > 0 else { return bars.count - DayBars.window }
@@ -453,7 +537,8 @@ struct ScrollingBarChart: View {
     }
 
     private func canvas(barWidth: CGFloat, maxValue: Double, range: Range<Int>) -> some View {
-        Canvas { context, size in
+        let selected = selectedIndex
+        return Canvas { context, size in
             let bottom = size.height - 1
             // Axis line.
             context.fill(
@@ -464,11 +549,20 @@ struct ScrollingBarChart: View {
                 let bar = bars[index]
                 let x = CGFloat(index) * (barWidth + Self.gap)
                 let total = barTotal(bar)
+                // Days after the lookback's pick haven't happened yet as far
+                // as the picked total is concerned: fade them back.
+                let fade = selected.map { index > $0 } ?? false
+                context.opacity = fade ? 0.28 : 1
                 if total <= 0 {
                     context.fill(
                         Path(roundedRect: CGRect(x: x, y: bottom - 2, width: barWidth, height: 2),
                              cornerRadius: 1),
                         with: .color(.secondary.opacity(0.15)))
+                    if index == selected {
+                        context.opacity = 1
+                        context.fill(selectedRule(x: x, barWidth: barWidth, bottom: bottom),
+                                     with: .color(.accentColor))
+                    }
                     continue
                 }
                 let totalHeight = CGFloat(total / maxValue) * (size.height - 8)
@@ -481,6 +575,18 @@ struct ScrollingBarChart: View {
                         Path(roundedRect: CGRect(x: x, y: y, width: barWidth, height: h),
                              cornerRadius: min(2, h / 2)),
                         with: .color(Color(hex: segment.color).opacity(0.86)))
+                }
+                context.opacity = 1
+                // Mark the lookback's day with an accent rule under it and a
+                // tinted outline, distinct from the hover outline below.
+                if index == selected {
+                    let rect = CGRect(
+                        x: x, y: bottom - totalHeight, width: barWidth, height: totalHeight)
+                    context.stroke(
+                        Path(roundedRect: rect.insetBy(dx: -1.5, dy: -1.5), cornerRadius: 3),
+                        with: .color(.accentColor), lineWidth: 1.5)
+                    context.fill(selectedRule(x: x, barWidth: barWidth, bottom: bottom),
+                                 with: .color(.accentColor))
                 }
                 // Outline the hovered bar so it reads as one selection with the
                 // panel above it — same affordance the model rows use.
@@ -497,6 +603,13 @@ struct ScrollingBarChart: View {
                 }
             }
         }
+    }
+
+    /// The accent rule under the lookback's day, over the axis line; it marks
+    /// the day even when it had no usage and so has no bar to outline.
+    private func selectedRule(x: CGFloat, barWidth: CGFloat, bottom: CGFloat) -> Path {
+        Path(roundedRect: CGRect(x: x - 1.5, y: bottom - 1, width: barWidth + 3, height: 2),
+             cornerRadius: 1)
     }
 
     private func axisLabel(_ date: String?) -> some View {

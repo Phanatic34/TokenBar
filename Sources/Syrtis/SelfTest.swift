@@ -7504,6 +7504,18 @@ enum SelfTest {
                        && CumulativeLookup.parseDollars(" 11451.4 ") == 11451.4
                        && CumulativeLookup.parseDollars("abc") == nil && CumulativeLookup.parseDollars("") == nil,
                    "lookback: typed amounts accept a dollar sign, commas and spaces, and reject text")
+            // The bar chart finds the picked day by date (or the last bar before
+            // it). Its series ends on the last day with usage, so every lookback
+            // day up to then has a bar, and the days after it are idle.
+            let lookbackBars = DayBars.build(
+                payload: lookbackPayload, clientIds: ["c"], stackBy: .agent,
+                colors: ModelColorMap(report: nil),
+                rangeStart: lb.dateRange.start, rangeEnd: lb.dateRange.end, endFallback: "2026-07-04")
+            let barDates = Set(lookbackBars.map(\.date))
+            let lastBar = lookbackBars.last?.date ?? ""
+            expect(lastBar == "2026-07-03"
+                       && points.allSatisfy { $0.date > lastBar ? $0.dayCost == 0 && $0.dayTokens == 0 : barDates.contains($0.date) },
+                   "lookback: every lookback day up to the chart's last bar has a bar, and later lookback days are idle (last bar \(lastBar))")
         } else {
             expect(false, "lookback: test payload decodes")
         }
